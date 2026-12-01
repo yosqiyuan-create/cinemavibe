@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=7
+websockets>=12
+pyinstaller>=6.3
