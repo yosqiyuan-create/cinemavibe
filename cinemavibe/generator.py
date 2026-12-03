@@ -197,12 +197,20 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
     events: list[Event] = []
     judgments = []
     used: dict[str, int] = {}
+    allowed = set(consult.get("enable_patterns") or []) if consult else set()
+    detected_only: dict[str, int] = {}
     for ch in choices:
         sc = ch.scene
         evs: list[Event] = []
         if ch.fallback:
             evs += rnd.render(pdata.get("fallback", {}).get(sc["kind"], []), sc, f"basic_{sc['kind']}")
+        quiet_ids = []
         for p in ch.patterns:
+            if p.get("detect_only") and p["id"] not in allowed:
+                # 検出のみ（光そのものは鳴らさない原則）。相談でこの映画に指定された時だけ振動させる
+                quiet_ids.append(p["id"])
+                detected_only[p["id"]] = detected_only.get(p["id"], 0) + 1
+                continue
             pe = rnd.render(p.get("steps", []), sc, p["id"])
             f = float(adjust.get(p["id"], 1.0))
             if f != 1.0:
@@ -214,6 +222,9 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
         j = {"scene": sc["id"], "start": sc["start"], "end": sc["end"], "kind": sc["kind"],
              "patterns": [p["id"] for p in ch.patterns] or [f"basic_{sc['kind']}"],
              "confidence": ch.confidence, "result": None, "source": sc.get("source", "音")}
+        if quiet_ids:
+            j["detect_only"] = quiet_ids
+            j["vibration"] = "なし（検出のみ。相談でこの映画に指定すると振動します）"
         # 映像で分かったこと（後から本人と Muse が当たり／外れを見直すため）
         for k in ("visual", "direction", "dir_vec", "dir_conf", "dir_object", "flash_level", "fire", "noise",
                   "thunder_delay"):
@@ -246,6 +257,11 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
     log.info("変換", f"シーン {len(scenes)} 個: " + "、".join(f"{k} {v}" for k, v in sorted(kinds.items())))
     log.info("変換", "使ったパターン: " + ("、".join(f"{k}×{v}" for k, v in sorted(used.items(), key=lambda kv: -kv[1]))
                                          or "（なし・基本の振り分けのみ）"))
+    if detected_only:
+        log.info("変換", "検出のみ（振動なし・光そのものは鳴らさない原則）: "
+                 + "、".join(f"{k}×{v}" for k, v in sorted(detected_only.items())))
+    if allowed:
+        log.info("変換", "相談でこの映画に振動を許したパターン: " + "、".join(sorted(allowed)))
     log.info("変換", f"完了: イベント {len(events)} 件 → {path}")
     prog(1.0, "完了")
     return script

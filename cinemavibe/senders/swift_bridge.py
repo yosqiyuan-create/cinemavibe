@@ -105,6 +105,7 @@ class SwiftBridgeSender(Sender):
         found = {device_of(d) for d in devices if d.get("connected")}
         found.discard(None)
         self._present = found or {"vest"}
+        self._suit = bool(found)
 
     def connect(self) -> str:
         exe = find_bridge()
@@ -138,6 +139,9 @@ class SwiftBridgeSender(Sender):
         threading.Thread(target=poll, daemon=True).start()
         names = "、".join(f"{x.get('name')}({'接続' if x.get('connected') else '未接続'})" for x in d.get("devices", []))
         return f"Mac 版 bHaptics Player に公式 Swift SDK で接続しました。機器: {names or '（なし）'}"
+
+    def suit_connected(self) -> bool | None:
+        return getattr(self, "_suit", None)
 
     def present_devices(self) -> set:
         return set(self._present)

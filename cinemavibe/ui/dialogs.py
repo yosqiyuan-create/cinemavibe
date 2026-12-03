@@ -19,11 +19,12 @@ class ConsultDialog(QDialog):
     def __init__(self, parent, movie_name: str, presets: list[dict], current_preset: str, summary: dict | None = None):
         super().__init__(parent)
         self.setWindowTitle("相談記録を付ける")
-        self.resize(560, 480)
+        self.resize(580, 600)
         lay = QVBoxLayout(self)
         info = QLabel(f"<b>{movie_name}</b><br>"
                       "Muse との相談はアプリの外で行い、決まった条件は共通のシーンパターン集（patterns.json）に足してください。"
-                      "ここではその記録を残します（映画専用の上書き設定にはなりません）。<br>"
+                      "ここではその記録を残します（映画専用の上書き設定にはなりません。"
+                      "例外は下の「検出のみ」の物を、この映画で振動させるかどうかだけです）。<br>"
                       "書いた「決まった条件」は「鑑賞後・データ」タブの「相談の条件をパターン集へ」に未反映として並び、"
                       "テキストに書き出して Muse に渡せます。")
         info.setWordWrap(True)
@@ -39,6 +40,24 @@ class ConsultDialog(QDialog):
         self.summary_label.setWordWrap(True)
         self.summary_label.setStyleSheet("background:#eef4ff; color:#123; padding:6px; border-radius:4px;")
         lay.addWidget(self.summary_label)
+        pdata = datastore.load("patterns.json")
+        self.principle_label = QLabel("<b>原則</b>: " + "<br>".join(records.principles(pdata)))
+        self.principle_label.setWordWrap(True)
+        self.principle_label.setStyleSheet("background:#fff6e5; color:#321; padding:6px; border-radius:4px;")
+        lay.addWidget(self.principle_label)
+        # 「検出のみ」のパターン: 既定は振動なし。相談でこの映画に指定した物だけ振動させる
+        self.enable_boxes: dict[str, QCheckBox] = {}
+        dops = records.detect_only_patterns(pdata)
+        if dops:
+            lay.addWidget(QLabel("検出のみ（既定は振動なし）。この映画で振動させると決めた物だけ印を付けてください:"))
+            for p in dops:
+                kind = p.get("match", {}).get("kind")
+                n = summary.get(kind) if (summary and summary.get("video") and isinstance(kind, str)) else None
+                cb = QCheckBox(f"{p.get('name', p['id'])}（{p['id']}）"
+                               + (f" … この映画で検出 {n} 箇所" if n is not None else ""))
+                cb.setToolTip(p.get("note", ""))
+                self.enable_boxes[p["id"]] = cb
+                lay.addWidget(cb)
         form = QFormLayout()
         self.highlights = QPlainTextEdit()
         self.highlights.setPlaceholderText("相談した見せ場（例: 冒頭の上陸シーン、ラストの爆発）")
@@ -51,7 +70,7 @@ class ConsultDialog(QDialog):
             self.preset.addItem(p["name"], p["id"])
         i = self.preset.findData(current_preset)
         self.preset.setCurrentIndex(max(0, i))
-        pv = datastore.load("patterns.json").get("patterns_version", "")
+        pv = pdata.get("patterns_version", "")
         form.addRow("見せ場", self.highlights)
         form.addRow("決まった条件", self.conditions)
         form.addRow("パターン", self.patterns)
@@ -64,6 +83,9 @@ class ConsultDialog(QDialog):
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
         self.patterns_version = str(pv)
+
+    def enabled_patterns(self) -> list[str]:
+        return [pid for pid, cb in self.enable_boxes.items() if cb.isChecked()]
 
     def values(self):
         pats = [x.strip() for x in self.patterns.text().split(",") if x.strip()]
@@ -252,6 +274,10 @@ class ReflectDialog(QDialog):
                       "④ 済んだ記録を選んで「反映済みにする」。アプリが文章を自動でパターンに変えることはしません。")
         info.setWordWrap(True)
         lay.addWidget(info)
+        pr = QLabel("原則（パターンの追加・既定の判定はこれに沿う）: " + " ".join(records.principles()))
+        pr.setWordWrap(True)
+        pr.setStyleSheet("background:#fff6e5; color:#321; padding:6px; border-radius:4px;")
+        lay.addWidget(pr)
         top = QHBoxLayout()
         self.show_done = QCheckBox("反映済みも表示する")
         self.show_done.toggled.connect(self.reload)

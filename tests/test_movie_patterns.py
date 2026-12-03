@@ -51,7 +51,7 @@ def test_patterns_count_and_version():
     data = datastore.load("patterns.json")
     ids = [p["id"] for p in data["patterns"]]
     assert len(ids) == len(set(ids)) == 85
-    assert data["patterns_version"] == "2026.12.03-3"
+    assert data["patterns_version"] == "2026.12.03-4"
 
 
 def test_head_turn_goes_around_upper_body():

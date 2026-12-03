@@ -52,6 +52,7 @@ def pack(slots: list[int]) -> bytes:
 
 class BleDirectSender(Sender):
     name = "BLE 直接（実験的・公式保証外）"
+    via_player = False
     tick_s = 0.02
     experimental = True
 
@@ -86,6 +87,9 @@ class BleDirectSender(Sender):
     def is_connected(self) -> bool:
         c = self.client
         return c is not None and c.is_connected
+
+    def suit_connected(self) -> bool | None:
+        return self.is_connected
 
     def present_devices(self) -> set:
         return {"vest"}

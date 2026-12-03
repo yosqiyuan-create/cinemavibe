@@ -25,14 +25,36 @@ def find_consultation(content_id: str, file_name: str = "") -> dict | None:
     return hit
 
 
+LIGHT_PRINCIPLE = ("光そのものは鳴らさない。雰囲気のための振動（気配・冷気・鼓動・きしみ等、体に届く物）は積極的に使う。"
+                   "強い出来事の振動は、この雰囲気の層との落差で生きる。")
+
+
+def principles(pdata: dict | None = None) -> list[str]:
+    """パターン集の原則（patterns.json の principles。無ければ既定の一文）。"""
+    try:
+        pdata = datastore.load("patterns.json") if pdata is None else pdata
+        pr = [str(x) for x in pdata.get("principles", []) if str(x).strip()]
+    except Exception:  # noqa: BLE001
+        pr = []
+    return pr or [LIGHT_PRINCIPLE]
+
+
+def detect_only_patterns(pdata: dict | None = None) -> list[dict]:
+    """「検出のみ」のパターン（既定では振動なし。相談で映画ごとに許せる）。"""
+    pdata = datastore.load("patterns.json") if pdata is None else pdata
+    return [p for p in pdata.get("patterns", []) if p.get("detect_only")]
+
+
 def add_consultation(content_id: str, file_name: str, highlights: str, conditions: str,
                      patterns_changed: list[str], preset: str, patterns_version: str, movie: str = "",
-                     analysis_summary: dict | None = None) -> dict:
+                     analysis_summary: dict | None = None, enable_patterns: list[str] | None = None) -> dict:
     d = datastore.load("consultations.json")
     rec = {"id": uuid.uuid4().hex[:12], "movie_id": content_id, "file": file_name, "movie": movie or file_name,
            "date": _now(), "consulted": True,
            "highlights": highlights, "conditions": conditions, "patterns_changed": patterns_changed,
            "preset": preset, "patterns_version": patterns_version, "reflected": False}
+    if enable_patterns:
+        rec["enable_patterns"] = list(enable_patterns)  # 「検出のみ」のうち、この映画では振動させる物
     if analysis_summary:
         rec["analysis_summary"] = analysis_summary  # 相談の時に見た解析の結果（雨○箇所・雷○箇所など）
     d.setdefault("records", []).append(rec)
@@ -110,6 +132,9 @@ def export_text(recs: list[dict]) -> str:
         "下の「決まった条件」を、共通シーンパターン集（patterns.json）に足せるパターンの形に直し、",
         "パターン集へ追加・修正する指示文を作ってください。既にあるパターンを直す方がよい時はその ID を挙げてください。",
         "",
+        "## パターン集の原則（追加・既定の判定はこれに沿うこと）",
+        *[f"- {x}" for x in principles(pdata)],
+        "",
     ]
     for i, r in enumerate(recs, 1):
         pc = r.get("patterns_changed") or []
@@ -125,6 +150,8 @@ def export_text(recs: list[dict]) -> str:
             "- 決まった条件:",
             *[f"    {ln}" for ln in str(r.get("conditions", "")).strip().splitlines()],
             f"- 足したパターン ID: {', '.join(pc) if pc else '（なし）'}",
+            *([f"- この映画だけ振動を許した「検出のみ」のパターン: {', '.join(r['enable_patterns'])}"]
+              if r.get("enable_patterns") else []),
             *([f"- 相談時の解析の結果: {_summary_text(r['analysis_summary'])}"] if r.get("analysis_summary") else []),
             "",
         ]

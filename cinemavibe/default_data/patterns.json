@@ -1,8 +1,13 @@
 {
  "format": "cinemavibe-patterns",
  "version": 1,
- "patterns_version": "2026.12.03-3",
+ "patterns_version": "2026.12.03-4",
  "note": "シーンパターン集。本体とは分離したデータ。Muse との相談・鑑賞後の感想で人が直して育てる。",
+ "principles": [
+  "光そのものは鳴らさない。雰囲気のための振動（気配・冷気・鼓動・きしみ等、体に届く物）は積極的に使う。強い出来事の振動は、この雰囲気の層との落差で生きる。",
+  "今後のパターン追加と判定の既定値は、この原則に沿うこと。",
+  "detect_only: true のパターンは「検出のみ」。検出と相談画面への表示はするが、既定では振動を割り当てない。映画ごとの相談で指定した場合だけ、その映画で振動させる。"
+ ],
  "thresholds": {
   "burst_gap_s": 0.35,
   "burst_min_peaks": 4,
@@ -135,17 +140,6 @@
   "thunder": [
    {
     "at": 0,
-    "at_peak": 0,
-    "effect": "hit",
-    "regions": [
-     "胸上部"
-    ],
-    "intensity": 25,
-    "duration": 0.06,
-    "type": "peak"
-   },
-   {
-    "at": 0,
     "at_peak": 1,
     "effect": "hit",
     "regions": [
@@ -170,18 +164,7 @@
     "span": "scene"
    }
   ],
-  "flash": [
-   {
-    "at": 0,
-    "effect": "hit",
-    "regions": [
-     "胸上部"
-    ],
-    "intensity": 20,
-    "duration": 0.05,
-    "type": "peak"
-   }
-  ],
+  "flash": [],
   "approach": [
    {
     "at": 0,
@@ -2513,7 +2496,7 @@
   },
   {
    "id": "thunder",
-   "name": "雷（光 → 遅れて音）",
+   "name": "雷（光 → 遅れて雷鳴）",
    "group": "映像",
    "category": "映像",
    "priority": 20,
@@ -2522,19 +2505,6 @@
     "kind": "thunder"
    },
    "steps": [
-    {
-     "at": 0,
-     "at_peak": 0,
-     "effect": "hit",
-     "regions": [
-      "胸上部",
-      "肩"
-     ],
-     "intensity": 30,
-     "duration": 0.06,
-     "scale_by_level": false,
-     "type": "peak"
-    },
     {
      "at": 0,
      "at_peak": 1,
@@ -2564,7 +2534,7 @@
      "type": "low"
     }
    ],
-   "note": "稲光の瞬間に胸の上がかすかに光るように、遅れて来る雷鳴で背中を上から下へ重く"
+   "note": "稲光（光）そのものは鳴らさない。遅れて来る雷鳴で背中を上から下へ重く"
   },
   {
    "id": "explosion_flash",
@@ -2671,7 +2641,8 @@
      "type": "peak"
     }
    ],
-   "note": "音の無い光。ごく弱く一瞬だけ"
+   "note": "検出のみ（光そのものは鳴らさない原則）。相談でこの映画に指定した時だけ、ごく弱く一瞬",
+   "detect_only": true
   },
   {
    "id": "approach_seen",
@@ -2732,7 +2703,8 @@
      "leave_silence": 1.5
     }
    ],
-   "note": "暗い画面のちらつきに合わせ、胸がごく弱く不規則に。終わりの 1.5 秒は無振動"
+   "note": "検出のみ（光そのものは鳴らさない原則）。相談でこの映画に指定した時だけ、暗い画面のちらつきに合わせ胸がごく弱く不規則に。終わりの 1.5 秒は無振動",
+   "detect_only": true
   },
   {
    "id": "traj_slash_rd",

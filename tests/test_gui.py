@@ -106,7 +106,49 @@ def test_preview_then_consult_shows_detections(app, vision_sample, monkeypatch):
     assert "雨の場面 1 箇所" in asked[0] and "雷らしき場面 1 箇所" in asked[0]
     d = ConsultDialog(w, "映画", list(w.presets.values()), "general", generator.load_summary(w.cid))
     assert "雷らしき場面 1 箇所" in d.summary_label.text()
+    assert "光そのものは鳴らさない" in d.principle_label.text()
+    assert "検出 1 箇所" in d.enable_boxes["candle_flicker"].text()
+    d.enable_boxes["candle_flicker"].setChecked(True)
+    assert d.enabled_patterns() == ["candle_flicker"]
     w.chk_video.setChecked(False)
     from cinemavibe.media import video_analysis
     assert video_analysis.settings()["enabled"] is False
+    w.close()
+
+
+def test_suit_not_connected_warns_before_playback(app, sample, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from cinemavibe.ui import main_window
+
+    asked = []
+    answer = [QMessageBox.No]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[1]) or answer[0])
+    w = main_window.MainWindow()
+    w.load_movie(sample)
+    _wait(app, lambda: w.source is not None)
+    assert w.chk_autostart.isChecked()  # 既定は自動起動 ON
+    assert w.suit_state()[0] is False and "スーツ未接続" in w.suit_state()[1]
+    w._tick_ui()
+    assert "スーツ未接続" in w.lbl_conn.text() and "Player" in w.lbl_conn.text()
+    # 「いいえ」: 再生せず「振動スーツ」タブへ（無言で失敗しない）
+    w.toggle_play()
+    assert asked == ["スーツ未接続"] and not w._playing()
+    assert w.tabs.tabText(w.tabs.currentIndex()) == "振動スーツ"
+    # 「はい」: このまま再生。同じ映画では二度は聞かない
+    answer[0] = QMessageBox.Yes
+    w.toggle_play()
+    assert len(asked) == 2
+    w.player.pause()
+    w.toggle_play()
+    assert len(asked) == 2
+    # 振動なし（再生だけ）なら聞かない
+    w.load_movie(sample)
+    _wait(app, lambda: w.source is not None)
+    w.chk_haptics.setChecked(False)
+    w.toggle_play()
+    assert len(asked) == 2
+    w.chk_autostart.setChecked(False)
+    from cinemavibe import player_launcher
+    assert player_launcher.auto_start_enabled() is False
     w.close()

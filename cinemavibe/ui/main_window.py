@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 import traceback
 from pathlib import Path
 
@@ -12,7 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, Q
                                QInputDialog, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton,
                                QSlider, QTabWidget, QVBoxLayout, QWidget)
 
-from .. import TITLE, __version__, datastore, generator, records, senders, vision
+from .. import TITLE, __version__, datastore, generator, player_launcher, records, senders, vision
 from ..devices import DEVICE_NAMES, Layout
 from ..logbus import log
 from ..media import ffmpeg_util, video_analysis
@@ -168,6 +170,13 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._load_settings()
+        self._player_st = None
+        self._suit_warned = False
+        self._closing = False
+        self.lbl_conn = QLabel("")
+        self.lbl_conn.setToolTip("bHaptics Player とスーツの状態（数秒おきに確かめます）")
+        self.statusBar().addPermanentWidget(self.lbl_conn)
+        threading.Thread(target=self._watch_player, daemon=True).start()
         QTimer.singleShot(300, self._startup_checks)
         self.ui_timer = QTimer(self)
         self.ui_timer.timeout.connect(self._tick_ui)
@@ -399,7 +408,101 @@ class MainWindow(QMainWindow):
         self.lbl_devices = QLabel("")
         self.lbl_devices.setStyleSheet("color:#888")
         g.addWidget(self.lbl_devices, 3, 0, 1, 4)
+        self.chk_autostart = QCheckBox("起動時に bHaptics Player を自動で起動")
+        self.chk_autostart.setToolTip("Player が動いていなければ、シネマバイブを立ち上げた時に起動します（既に動いていれば何もしません）。"
+                                      "シネマバイブを閉じても Player は閉じません。")
+        try:
+            self.chk_autostart.setChecked(player_launcher.auto_start_enabled())
+        except Exception:  # noqa: BLE001
+            self.chk_autostart.setChecked(True)
+        self.chk_autostart.toggled.connect(self._autostart_toggled)
+        g.addWidget(self.chk_autostart, 4, 0, 1, 4)
         return w
+
+    def _autostart_toggled(self, on: bool):
+        try:
+            player_launcher.set_auto_start(on)
+            log.info("Player", "起動時に bHaptics Player を自動で起動: " + ("する" if on else "しない"))
+        except Exception as ex:  # noqa: BLE001
+            show_exception("設定を保存できませんでした", ex, self)
+
+    # ------------------------------------------------------------ bHaptics Player
+    def _watch_player(self):
+        """Player が動いているかを数秒おきに確かめる（画面とは別の裏方で。結果は _tick_ui が表示）。"""
+        while not self._closing:
+            try:
+                self._player_st = player_launcher.status()
+            except Exception:  # noqa: BLE001
+                pass
+            for _ in range(40):
+                if self._closing:
+                    return
+                time.sleep(0.1)
+
+    def _start_player(self):
+        try:
+            if not player_launcher.auto_start_enabled():
+                log.info("Player", "bHaptics Player の自動起動は切ってあります（設定で ON にできます）")
+                return
+        except Exception as ex:  # noqa: BLE001
+            show_exception("設定を読めません", ex, self)
+            return
+        if not player_launcher.can_auto_start():
+            log.info("Player", "この OS では bHaptics Player の自動起動はしません（Mac / Windows のみ）")
+            return
+
+        def job(w):
+            return player_launcher.ensure_running(cancelled=lambda: w._cancel)
+
+        def ok(msg):
+            log.info("Player", msg)
+            self.statusBar().showMessage(msg, 10000)
+
+        def ng(title, detail, ex):
+            if isinstance(ex, player_launcher.NotInstalled):
+                show_error("bHaptics Player が見つかりません", str(ex), self)
+            else:
+                show_error(title, detail + "\n\n" + "自動起動が要らない場合は、「振動スーツ」タブの"
+                           "「起動時に bHaptics Player を自動で起動」を外してください。", self)
+
+        self._run(job, "bHaptics Player を起動できませんでした", ok, ng)
+
+    def suit_state(self) -> tuple[bool | None, str]:
+        """(スーツが使えるか True/False/None=分からない, 画面用の文)。"""
+        s = self.engine.sender
+        if s is None or not s.is_connected:
+            return False, "Player との接続: 未接続 ・ スーツ未接続"
+        if isinstance(s, senders.NullSender):
+            return None, "送信なし（画面のベスト図だけ）"
+        head = "Player との接続: 接続済み" if getattr(s, "via_player", True) else "BLE 直接（Player を通さない）: 接続済み"
+        sc = s.suit_connected()
+        if sc is False:
+            return False, f"{head} ・ スーツ未接続"
+        if sc is None:
+            return None, f"{head} ・ スーツ: このルートでは確かめられません"
+        names = "・".join(DEVICE_NAMES.get(d, d) for d in sorted(s.present_devices()))
+        return True, f"{head} ・ スーツ: 接続済み（{names}）"
+
+    def _confirm_suit(self) -> bool:
+        """振動ありで再生を始める前に、スーツが繋がっていなければ知らせる（無言で失敗しない）。"""
+        if not self.engine.enabled or self._suit_warned:
+            return True
+        ok, text = self.suit_state()
+        if ok is not False:
+            return True
+        self._suit_warned = True
+        log.warn("再生", f"スーツが繋がっていないまま再生しようとしました（{text}）")
+        r = QMessageBox.question(
+            self, "スーツ未接続",
+            f"振動スーツが繋がっていません。\n{text}\n\n"
+            "このまま再生すると、振動は出ません（画面のベスト図だけ動きます）。\n\n"
+            "・「はい」: このまま再生する\n"
+            "・「いいえ」: 再生せずに「振動スーツ」タブを開く（bHaptics Player でスーツを接続してから「接続」を押してください）")
+        if r == QMessageBox.Yes:
+            return True
+        self.tabs.setCurrentIndex(2)
+        self._suit_warned = False
+        return False
 
     def reflect_consultations(self):
         ReflectDialog(self).exec()
@@ -450,6 +553,7 @@ class MainWindow(QMainWindow):
             log.info("起動", f"ffmpeg: {ffmpeg_util.find_ffmpeg()}")
         except Exception as ex:  # noqa: BLE001
             show_exception("ffmpeg が見つかりません（台本作りができません）", ex, self)
+        self._start_player()
 
     def _reload_presets(self, select=None):
         try:
@@ -483,6 +587,7 @@ class MainWindow(QMainWindow):
     def load_movie(self, path: str, title_id: str | None = None):
         self.settings.setValue("last_dir", os.path.dirname(path))
         self.player.stop()
+        self._suit_warned = False
         self.set_script(None, None)
         self.subtrack = None
         self.video.set_subtitle("")
@@ -617,8 +722,11 @@ class MainWindow(QMainWindow):
                             summary)
         if dlg.exec():
             h, c, pats, preset, pv = dlg.values()
+            enable = dlg.enabled_patterns()
             records.add_consultation(self.cid, self.source.file_name, h, c, pats, preset, pv, movie=self.source.display,
-                                     analysis_summary=summary)
+                                     analysis_summary=summary, enable_patterns=enable)
+            if enable:
+                log.info("相談", "検出のみのうち、この映画では振動させる物: " + "、".join(enable))
             records.set_movie_pref(self.cid, preset=preset)
             self.cmb_preset.setCurrentIndex(max(0, self.cmb_preset.findData(preset)))
             log.info("相談", f"相談記録を付けました（ジャンル {preset}、パターン集 {pv}）: {self.source.display}")
@@ -897,7 +1005,7 @@ class MainWindow(QMainWindow):
             return
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.pause()
-        else:
+        elif self._confirm_suit():
             self.player.play()
 
     def _playing(self) -> bool:
@@ -911,6 +1019,9 @@ class MainWindow(QMainWindow):
 
     def _tick_ui(self):
         self.vest.update()
+        conn = player_launcher.status_text(self._player_st) + " ・ " + self.suit_state()[1]
+        if conn != self.lbl_conn.text():
+            self.lbl_conn.setText(conn)
         if self.subtrack is not None and self.source:
             self.video.set_subtitle(self.subtrack.text_at(self.player.position() / 1000.0))
         if self.engine.sender is not None and self.engine.sender.is_connected:
@@ -1055,6 +1166,8 @@ class MainWindow(QMainWindow):
         self.showNormal()
 
     def closeEvent(self, e):
+        # bHaptics Player は閉じない（終了は本人の操作に任せる）。起動は切り離してあるので巻き添えにもならない。
+        self._closing = True
         try:
             for w in list(self.workers):
                 w.cancel()

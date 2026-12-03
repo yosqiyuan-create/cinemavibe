@@ -98,6 +98,10 @@ class SdkPythonSender(Sender):
             except Exception:
                 pass
         self._present = found or {"vest"}
+        self._suit = bool(found)
+
+    def suit_connected(self) -> bool | None:
+        return getattr(self, "_suit", None)
 
     def present_devices(self) -> set:
         return set(self._present)

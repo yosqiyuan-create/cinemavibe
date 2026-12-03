@@ -13,10 +13,15 @@ class Sender:
     name = "base"
     tick_s = 0.025       # 送信間隔（秒）
     experimental = False  # 公式保証外の実験的ルートか
+    via_player = True     # bHaptics Player を通して送るか
 
     @property
     def is_connected(self) -> bool:
         return False
+
+    def suit_connected(self) -> bool | None:
+        """スーツ類が Player に繋がっているか。True / False / None（このルートでは分からない）。"""
+        return None
 
     def present_devices(self) -> set:
         """いま繋がっているデバイス。繋がっていないデバイスへの指示は本体側で捨てる。"""

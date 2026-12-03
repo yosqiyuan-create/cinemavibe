@@ -24,13 +24,12 @@ def test_events_found_and_vibrations_follow_the_picture(vision_sample):
     vest = {m.index: m for m in lay.motors["vest"]}
     ev = lambda pid: [e for e in s.events if e.pattern == pid]  # noqa: E731
 
-    # 雷: 光の瞬間（4.0 秒）と、遅れて来る音（5.5 秒）の両方
+    # 雷: 光（4.0 秒）で雷と分かるが、光そのものは鳴らさない。遅れて来る雷鳴（5.5 秒）だけ背中に
     th = scene(s, "thunder", 3.9, 4.2)
     assert abs(th["start"] - 4.0) < 0.2
     t = ev("thunder")
-    assert any(abs(e.start - 4.0) < 0.2 and e.type == "peak" for e in t)
+    assert not [e for e in s.events if 3.8 < e.start < 5.3]  # 稲光の瞬間〜雷鳴の前は何も鳴らない
     assert any(abs(e.start - 5.5) < 0.2 and e.type == "low" and e.region.startswith("背中") for e in t)
-    assert not [e for e in t if 4.3 < e.start < 5.3]  # 光と音の間は何もしない
 
     # 爆発・閃光: 光と爆音が同時 → 背中から広がる衝撃（胸は震えない）
     ex = scene(s, "low", 8.9, 9.2)
@@ -62,10 +61,10 @@ def test_events_found_and_vibrations_follow_the_picture(vision_sample):
     late = [e.intensity for e in ap if e.start > 26]
     assert early and late and max(late) > max(early)
 
-    # 明かりのゆらぎ: ごく弱く、終わりは無振動
+    # 明かりのゆらぎ: 検出のみ（場面は見つけるが、既定では振動なし）
     fl = scene(s, "flicker", 28.0, 33.0)
-    c = ev("candle_flicker")
-    assert c and max(e.intensity for e in c) <= 12 and max(e.start for e in c) <= fl["end"] - 1.4
+    assert not ev("candle_flicker")
+    assert not [e for e in s.events if fl["start"] <= e.start <= fl["end"]]
 
     # 判断の記録に映像の判断も残る（後から当たり／外れを見直せる）
     j = datastore.load("decisions.json")["movies"][s.movie["content_id"]]["judgments"]
@@ -73,6 +72,9 @@ def test_events_found_and_vibrations_follow_the_picture(vision_sample):
     assert {"thunder", "rain", "approach", "flicker"} <= kinds
     assert any(x.get("direction") == "右上→左下" for x in j)
     assert any(x.get("visual") == "flash" and x.get("source") == "音+映像" for x in j)
+    fj = [x for x in j if x["kind"] == "flicker"]
+    assert fj and fj[0]["patterns"] == ["candle_flicker"] and fj[0]["detect_only"] == ["candle_flicker"]
+    assert "検出のみ" in fj[0]["vibration"]
 
     # 相談の材料: 検出数のまとめ
     sm = generator.load_summary(s.movie["content_id"])
@@ -146,3 +148,37 @@ def test_match_uses_visual_features():
     assert not match(p, dict(sc, flash_level=0.1))[0]
     assert not match({"match": {"direction": "右上→左下"}}, {"kind": "peak", "envelope": "spike"})[0]
     assert match({"match": {"direction": "any"}}, {"kind": "peak", "direction": "上→下", "envelope": "spike"})[0]
+
+
+def test_detect_only_vibrates_only_when_the_consultation_says_so(vision_sample):
+    from cinemavibe import records
+    src = MediaSource.open(vision_sample)
+    cid = src.content_id()
+    pv = datastore.load("patterns.json")["patterns_version"]
+    # 相談はしたが、ゆらぎを振動させるとは決めていない → 振動なし
+    records.add_consultation(cid, src.file_name, "", "", [], "general", pv)
+    s = generator.generate(src)
+    assert not [e for e in s.events if e.pattern == "candle_flicker"]
+    # 相談でこの映画に指定 → この映画だけ、ごく弱く、終わりは無振動
+    records.add_consultation(cid, src.file_name, "", "ろうそくの場面は胸でかすかに", [], "general", pv,
+                             enable_patterns=["candle_flicker"])
+    s = generator.generate(MediaSource.open(vision_sample))
+    fl = scene(s, "flicker", 28.0, 33.0)
+    c = [e for e in s.events if e.pattern == "candle_flicker"]
+    assert c and max(e.intensity for e in c) <= 12 and max(e.start for e in c) <= fl["end"] - 1.4
+    assert "candle_flicker" in records.export_text(records.consultation_records(True))
+
+
+def test_principles_are_in_the_pattern_collection_and_export():
+    from cinemavibe import records
+    pdata = datastore.load("patterns.json")
+    text = "光そのものは鳴らさない。雰囲気のための振動（気配・冷気・鼓動・きしみ等、体に届く物）は積極的に使う。強い出来事の振動は、この雰囲気の層との落差で生きる。"
+    assert text in pdata["principles"]
+    assert text in records.export_text([])
+    ids = {p["id"] for p in records.detect_only_patterns(pdata)}
+    assert {"candle_flicker", "flash_light"} <= ids
+    # 光だけに鳴る振動は既定で残っていない（稲光の胸・基本の振り分けの光）
+    th = next(p for p in pdata["patterns"] if p["id"] == "thunder")
+    assert all(st.get("at_peak") != 0 for st in th["steps"])
+    assert pdata["fallback"]["flash"] == [] and pdata["fallback"]["flicker"] == []
+    assert all(st.get("at_peak") != 0 for st in pdata["fallback"]["thunder"])
