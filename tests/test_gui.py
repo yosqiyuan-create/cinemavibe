@@ -152,3 +152,80 @@ def test_suit_not_connected_warns_before_playback(app, sample, monkeypatch):
     from cinemavibe import player_launcher
     assert player_launcher.auto_start_enabled() is False
     w.close()
+
+
+def _session_window(app, sample, monkeypatch, missing=()):
+    from PySide6.QtWidgets import QMessageBox
+
+    from cinemavibe import focus_mode
+    from cinemavibe.ui import main_window
+
+    calls, guides = [], []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    monkeypatch.setattr(focus_mode, "supported", lambda: True)
+    monkeypatch.setattr(focus_mode, "missing", lambda: list(missing))
+    monkeypatch.setattr(focus_mode, "focus_on", lambda: calls.append("on"))
+    monkeypatch.setattr(focus_mode, "focus_off", lambda: calls.append("off"))
+    monkeypatch.setattr(main_window.MainWindow, "show_focus_guide", lambda self, miss=None: guides.append(miss))
+    w = main_window.MainWindow()
+    w.load_movie(sample)
+    _wait(app, lambda: w.source is not None and w.probe is not None)
+    return w, calls, guides
+
+
+def test_play_goes_fullscreen_with_focus_and_ends_back(app, sample, monkeypatch):
+    w, calls, guides = _session_window(app, sample, monkeypatch)
+    assert w.chk_autofs.isChecked() and w.chk_focus.isChecked()  # 既定は ON
+    w.toggle_play()
+    _wait(app, lambda: w._playing())
+    assert w.isFullScreen() and w.transport.isHidden()
+    _wait(app, lambda: calls == ["on"])
+    w.video.cursor_hide_ms = 50
+    w.video.set_cursor_auto_hide(True)
+    _wait(app, lambda: w.video.cursor_hidden())
+    # 一時停止では戻さない
+    w.toggle_play()
+    _wait(app, lambda: not w._playing())
+    assert w.isFullScreen() and calls == ["on"] and not w.video.cursor_hidden()
+    # 終了で全画面も集中モードも元に戻す
+    w.stop_playback()
+    assert not w.isFullScreen() and not w.transport.isHidden()
+    _wait(app, lambda: calls == ["on", "off"])
+    assert not guides
+    w.close()
+
+
+def test_manual_fullscreen_is_left_alone_and_setting_off(app, sample, monkeypatch):
+    w, calls, guides = _session_window(app, sample, monkeypatch)
+    w.toggle_fullscreen()  # 本人が手で全画面に
+    w.toggle_play()
+    _wait(app, lambda: w._playing())
+    w.stop_playback()
+    assert w.isFullScreen()  # 手動の全画面には触らない
+    w.exit_fullscreen()
+    # 設定で切ると、全画面にも集中モードにもしない
+    w.chk_autofs.setChecked(False)
+    w.chk_focus.setChecked(False)
+    n = len(calls)
+    w.toggle_play()
+    _wait(app, lambda: w._playing())
+    assert not w.isFullScreen()
+    w.stop_playback()
+    assert len(calls) == n
+    w.close()
+
+
+def test_focus_shortcuts_missing_shows_guide_once(app, sample, monkeypatch):
+    w, calls, guides = _session_window(app, sample, monkeypatch, missing=["シネマバイブ 集中オン"])
+    w.toggle_play()
+    _wait(app, lambda: guides)
+    w.stop_playback()
+    w.toggle_play()
+    _wait(app, lambda: w._playing())
+    w.stop_playback()
+    _wait(app, lambda: not w._focus_lock.locked())
+    assert guides == [["シネマバイブ 集中オン"]] and calls == []  # 未登録の間は案内だけ（一度だけ）
+    from cinemavibe.ui.dialogs import FocusGuideDialog
+    d = FocusGuideDialog(w, ["シネマバイブ 集中オン"])
+    assert "集中モードを設定" in d.text.toPlainText() and d.check() is False
+    w.close()

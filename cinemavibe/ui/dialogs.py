@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QHBoxLayout, QHeaderView, QLabel, QMessageBox, QTableWidget, QTableWidgetItem,
                                QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout)
 
-from .. import datastore, records
+from .. import datastore, focus_mode, records
 from .editor import KIND_JA
 
 
@@ -365,3 +365,53 @@ class ReflectDialog(QDialog):
         from ..logbus import log
         log.info("相談", f"{n} 件を{'反映済み' if done else '未反映'}にしました（パターン集の版 {pv}）")
         self.reload()
+
+
+class FocusGuideDialog(QDialog):
+    """集中モード連動に要るショートカットの作り方の案内（日本語、全文コピー付き）。"""
+
+    def __init__(self, parent=None, miss: list[str] | None = None):
+        super().__init__(parent)
+        self.setWindowTitle("集中モードの準備 - シネマバイブ by Urushihara")
+        self.resize(720, 620)
+        lay = QVBoxLayout(self)
+        head = QLabel("再生中に通知が出ないようにする準備（Mac の「ショートカット」を 2 つ作ります）")
+        head.setWordWrap(True)
+        head.setStyleSheet("font-weight: bold; font-size: 14px;")
+        lay.addWidget(head)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        lay.addWidget(self.text, 1)
+        self.state = QLabel("")
+        self.state.setWordWrap(True)
+        lay.addWidget(self.state)
+        row = QHBoxLayout()
+        b_check = QPushButton("確かめ直す")
+        b_check.clicked.connect(self.check)
+        b_copy = QPushButton("全文をコピー")
+        b_copy.clicked.connect(lambda: (QGuiApplication.clipboard().setText(self.text.toPlainText()),
+                                        self.state.setText("コピーしました")))
+        b_close = QPushButton("閉じる")
+        b_close.clicked.connect(self.accept)
+        row.addWidget(b_check)
+        row.addStretch(1)
+        row.addWidget(b_copy)
+        row.addWidget(b_close)
+        lay.addLayout(row)
+        self.text.setPlainText(focus_mode.guide_text(miss))
+
+    def check(self) -> bool:
+        if not focus_mode.supported():
+            self.state.setText("この OS では集中モードの連動はできません（Mac のみ）。")
+            return False
+        try:
+            miss = focus_mode.missing()
+        except Exception as ex:  # noqa: BLE001
+            self.state.setText(f"確かめられませんでした: {ex}")
+            return False
+        self.text.setPlainText(focus_mode.guide_text(miss))
+        if miss:
+            self.state.setText("まだ見つかりません: " + "、".join(f"「{n}」" for n in miss))
+            return False
+        self.state.setText("2 つとも見つかりました。次の再生から、集中モードが自動で入ります。")
+        return True

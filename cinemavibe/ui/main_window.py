@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, Q
                                QInputDialog, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton,
                                QSlider, QTabWidget, QVBoxLayout, QWidget)
 
-from .. import TITLE, __version__, datastore, generator, player_launcher, records, senders, vision
+from .. import TITLE, __version__, datastore, focus_mode, generator, player_launcher, records, senders, vision
 from ..devices import DEVICE_NAMES, Layout
 from ..logbus import log
 from ..media import ffmpeg_util, video_analysis
@@ -22,7 +22,8 @@ from ..media.source import MediaSource
 from ..media.subtitles import SubtitleTrack, load_srt, parse_srt
 from ..playback import TEST_SECONDS, Gains, HapticEngine, MediaClock, test_pattern
 from ..script_format import Script
-from .dialogs import ConsultDialog, ExternalSyncDialog, FeedbackDialog, ReflectDialog, SdkSettingsDialog
+from .dialogs import (ConsultDialog, ExternalSyncDialog, FeedbackDialog, FocusGuideDialog, ReflectDialog,
+                      SdkSettingsDialog)
 from .editor import ScriptEditor
 from .errors import show_error, show_exception
 from .log_window import LogWindow
@@ -60,6 +61,7 @@ class Worker(QThread):
 
 class ErrorBridge(QObject):
     error = Signal(str, str)
+    focus_guide = Signal(object)  # 集中モードの案内を画面のスレッドで出す
 
 
 class VestView(QWidget):
@@ -152,6 +154,11 @@ class MainWindow(QMainWindow):
         self.clock = MediaClock()
         self.bridge = ErrorBridge()
         self.bridge.error.connect(lambda t, d: show_error(t, d, self))
+        self.bridge.focus_guide.connect(self.show_focus_guide)
+        self._session = False      # 再生中の「映画だけの画面」（全画面・集中モード）の最中か
+        self._auto_fs = False      # 全画面は自動で入れた物か（手動の全画面には触らない）
+        self._focus_on = False     # 集中モードをこちらで入れたか
+        self._focus_lock = threading.Lock()
         self.engine = HapticEngine(self.clock, lambda t, d: self.bridge.error.emit(t, d))
         self.engine.start()
         self.log_window = LogWindow()
@@ -253,7 +260,11 @@ class MainWindow(QMainWindow):
         self.chk_haptics.toggled.connect(self._set_haptics)
         self.btn_full = QPushButton("全画面")
         self.btn_full.clicked.connect(self.toggle_fullscreen)
+        self.btn_stop = QPushButton("■ 終了")
+        self.btn_stop.setToolTip("再生を終えて先頭に戻す（自動で入れた全画面と集中モードも元に戻す）")
+        self.btn_stop.clicked.connect(self.stop_playback)
         bar.addWidget(self.btn_play)
+        bar.addWidget(self.btn_stop)
         bar.addWidget(self.seek, 1)
         bar.addWidget(self.lbl_time)
         bar.addWidget(QLabel("音量"))
@@ -377,7 +388,103 @@ class MainWindow(QMainWindow):
         self.cmb_title.setEnabled(False)
         self.cmb_title.activated.connect(self._title_chosen)
         g.addWidget(self.cmb_title, 5, 1, 1, 2)
+        self.chk_autofs = QCheckBox("再生を始めたら自動で全画面（映画だけの画面）")
+        self.chk_autofs.setToolTip("Vision Pro の Mac Virtual Display や TV で、デスクトップや通知が映画に入らないように。"
+                                   "終えると元に戻します（手動で全画面にしていた時は触りません）")
+        self.chk_focus = QCheckBox("再生中は集中モード（おやすみモード）を入れる（Mac）")
+        self.chk_focus.setToolTip("macOS の「ショートカット」経由で切り替えます。最初に「集中モードの準備…」が必要です")
+        try:
+            self.chk_autofs.setChecked(focus_mode.auto_fullscreen_enabled())
+            self.chk_focus.setChecked(focus_mode.focus_enabled())
+        except Exception:  # noqa: BLE001
+            self.chk_autofs.setChecked(True)
+            self.chk_focus.setChecked(True)
+        self.chk_autofs.toggled.connect(lambda on: self._save_view_setting(focus_mode.set_auto_fullscreen, on,
+                                                                          "再生を始めたら自動で全画面"))
+        self.chk_focus.toggled.connect(lambda on: self._save_view_setting(focus_mode.set_focus_enabled, on,
+                                                                         "再生中は集中モードを入れる"))
+        btn_guide = QPushButton("集中モードの準備…")
+        btn_guide.clicked.connect(lambda: self.show_focus_guide(None))
+        g.addWidget(self.chk_autofs, 6, 0, 1, 3)
+        g.addWidget(self.chk_focus, 7, 0, 1, 2)
+        g.addWidget(btn_guide, 7, 2)
         return w
+
+    def _save_view_setting(self, fn, on: bool, name: str):
+        try:
+            fn(on)
+            log.info("映像", f"{name}: {'する' if on else 'しない'}")
+        except Exception as ex:  # noqa: BLE001
+            show_exception("設定を保存できませんでした", ex, self)
+
+    # ------------------------------------------------------------ 映画だけの画面（自動全画面・集中モード）
+    def show_focus_guide(self, miss=None):
+        FocusGuideDialog(self, miss).exec()
+
+    def _begin_session(self):
+        """再生を始めた時: 自動で全画面、カーソルを隠す、集中モードを入れる。"""
+        self._session = True
+        try:
+            auto_fs, focus = focus_mode.auto_fullscreen_enabled(), focus_mode.focus_enabled()
+        except Exception as ex:  # noqa: BLE001
+            show_exception("設定を読めません", ex, self)
+            auto_fs = focus = False
+        if auto_fs and not self.isFullScreen():
+            self.toggle_fullscreen()
+            self._auto_fs = True
+            log.info("映像", "再生を始めたので自動で全画面にしました（終えると元に戻します）")
+        if focus:
+            if focus_mode.supported():
+                threading.Thread(target=self._focus_job, args=(True,), daemon=True).start()
+            else:
+                log.info("集中", "この OS では集中モードの連動はしません（Mac のみ）")
+
+    def _end_session(self, wait: bool = False):
+        """再生を終えた時: 自動で入れた全画面と集中モードを元に戻す。"""
+        if not self._session:
+            return
+        self._session = False
+        if self._auto_fs:
+            self.exit_fullscreen()
+            log.info("映像", "再生を終えたので全画面を元に戻しました")
+        self._auto_fs = False
+        if self._focus_on or self._focus_lock.locked():
+            t = threading.Thread(target=self._focus_job, args=(False,), daemon=True)
+            t.start()
+            if wait:
+                t.join(10)
+
+    def _focus_job(self, on: bool):
+        with self._focus_lock:
+            try:
+                if on:
+                    if not self._session:
+                        return
+                    miss = focus_mode.missing()
+                    if miss:
+                        log.warn("集中", "集中モード用のショートカットが未登録です（案内だけ出します）: " + "、".join(miss))
+                        if not focus_mode.guide_shown():
+                            focus_mode.set_guide_shown(True)
+                            self.bridge.focus_guide.emit(miss)
+                        return
+                    focus_mode.focus_on()
+                    self._focus_on = True
+                    log.info("集中", "集中モード（おやすみモード）を入れました")
+                elif self._focus_on:
+                    focus_mode.focus_off()
+                    self._focus_on = False
+                    log.info("集中", "集中モード（おやすみモード）を切りました")
+            except Exception as ex:  # noqa: BLE001
+                self.bridge.error.emit("集中モードを切り替えられませんでした" if on is False else
+                                       "集中モードを入れられませんでした（映画はそのまま再生します）",
+                                       str(ex) if isinstance(ex, focus_mode.ShortcutError)
+                                       else traceback.format_exc())
+
+    def stop_playback(self):
+        if not self.source:
+            return
+        self.player.stop()
+        self._end_session()
 
     def _tab_suit(self):
         w = QWidget()
@@ -587,6 +694,7 @@ class MainWindow(QMainWindow):
     def load_movie(self, path: str, title_id: str | None = None):
         self.settings.setValue("last_dir", os.path.dirname(path))
         self.player.stop()
+        self._end_session()
         self._suit_warned = False
         self.set_script(None, None)
         self.subtrack = None
@@ -875,6 +983,8 @@ class MainWindow(QMainWindow):
         self.player.setActiveSubtitleTrack(-1)  # 字幕はアプリ側で描画（安全な位置に置き直すため）
 
     def _on_media_status(self, st):
+        if st == QMediaPlayer.EndOfMedia:
+            self._end_session()
         if st == QMediaPlayer.InvalidMedia:
             self._on_player_error(QMediaPlayer.FormatError, "この形式は再生できません")
 
@@ -1033,6 +1143,9 @@ class MainWindow(QMainWindow):
         playing = state == QMediaPlayer.PlayingState
         self.clock.report(self.player.position() / 1000.0, playing, self.player.playbackRate(), hard=True)
         self.btn_play.setText("❚❚ 一時停止" if playing else "▶ 再生")
+        self.video.set_cursor_auto_hide(playing)
+        if playing and not self._session:
+            self._begin_session()
         log.info("再生", f"{'再生' if playing else '一時停止'}（{fmt_time(self.player.position() / 1000)}）")
 
     def _seek_to(self, ms: int):
@@ -1158,6 +1271,7 @@ class MainWindow(QMainWindow):
         log.info("映像", "全画面（Mac Virtual Display で Vision Pro に出す時も、この表示が仮想画面いっぱいに出ます）")
 
     def exit_fullscreen(self):
+        self._auto_fs = False  # 手で戻した後は、終了時に触らない
         if not self.isFullScreen():
             return
         for wdg in (self.topbar, self.lbl_files, self.transport, self.bottom, self.menuBar(), self.statusBar()):
@@ -1169,6 +1283,7 @@ class MainWindow(QMainWindow):
         # bHaptics Player は閉じない（終了は本人の操作に任せる）。起動は切り離してあるので巻き添えにもならない。
         self._closing = True
         try:
+            self._end_session(wait=True)
             for w in list(self.workers):
                 w.cancel()
                 w.wait(2000)

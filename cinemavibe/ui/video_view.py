@@ -1,7 +1,7 @@
 """映像の表示部: 2D / 3D（SBS・上下）の表示切り替え、黒帯を消す拡大表示、字幕の安全な位置への描画。"""
 from __future__ import annotations
 
-from PySide6.QtCore import QIODevice, QRectF, QSizeF, Qt
+from PySide6.QtCore import QIODevice, QRectF, QSizeF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QPainter, QTransform
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView, QLabel,
@@ -81,6 +81,35 @@ class VideoView(QGraphicsView):
         self.sub.setStyleSheet("color: white; background: rgba(0,0,0,150); padding: 4px 12px; border-radius: 6px;")
         self.sub.hide()
         self.visible_rect = QRectF()
+        # 再生中はマウスカーソルを隠す（動かした時だけ一時的に出す）
+        self.cursor_hide_ms = 2500
+        self._auto_hide = False
+        self._cursor_timer = QTimer(self)
+        self._cursor_timer.setSingleShot(True)
+        self._cursor_timer.timeout.connect(self._hide_cursor)
+        self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
+
+    def set_cursor_auto_hide(self, on: bool):
+        self._auto_hide = on
+        if on:
+            self._cursor_timer.start(self.cursor_hide_ms)
+        else:
+            self._cursor_timer.stop()
+            self.viewport().unsetCursor()
+
+    def cursor_hidden(self) -> bool:
+        return self.viewport().cursor().shape() == Qt.BlankCursor
+
+    def _hide_cursor(self):
+        if self._auto_hide:
+            self.viewport().setCursor(Qt.BlankCursor)
+
+    def mouseMoveEvent(self, e):
+        if self._auto_hide:
+            self.viewport().unsetCursor()
+            self._cursor_timer.start(self.cursor_hide_ms)
+        super().mouseMoveEvent(e)
 
     def mouseDoubleClickEvent(self, e):
         if self._on_double:
