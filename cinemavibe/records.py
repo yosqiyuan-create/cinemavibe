@@ -5,8 +5,10 @@
 from __future__ import annotations
 
 import datetime as _dt
+import uuid
+from pathlib import Path
 
-from . import datastore
+from . import __version__, datastore
 
 
 def _now():
@@ -24,14 +26,120 @@ def find_consultation(content_id: str, file_name: str = "") -> dict | None:
 
 
 def add_consultation(content_id: str, file_name: str, highlights: str, conditions: str,
-                     patterns_changed: list[str], preset: str, patterns_version: str) -> dict:
+                     patterns_changed: list[str], preset: str, patterns_version: str, movie: str = "") -> dict:
     d = datastore.load("consultations.json")
-    rec = {"movie_id": content_id, "file": file_name, "date": _now(), "consulted": True,
+    rec = {"id": uuid.uuid4().hex[:12], "movie_id": content_id, "file": file_name, "movie": movie or file_name,
+           "date": _now(), "consulted": True,
            "highlights": highlights, "conditions": conditions, "patterns_changed": patterns_changed,
-           "preset": preset, "patterns_version": patterns_version}
+           "preset": preset, "patterns_version": patterns_version, "reflected": False}
     d.setdefault("records", []).append(rec)
     datastore.save("consultations.json", d)
     return rec
+
+
+# ---------------------------------------------------------------- 相談の条件 → 共通パターン集への受け渡し
+# アプリは文章の条件をパターンに変換しない（アプリ内に AI は入れない決まり）。
+# 未反映の条件をテキストに書き出して Muse に渡し、Muse が作ったパターンを人が patterns.json に足す。
+# 済んだら「反映済み」の印を付けて一覧から外す。
+
+def _with_ids(d: dict) -> bool:
+    """古い記録（id なし）に id を振る。振ったら True。"""
+    changed = False
+    for r in d.get("records", []):
+        if not r.get("id"):
+            r["id"] = uuid.uuid4().hex[:12]
+            changed = True
+    return changed
+
+
+def consultation_records(include_reflected: bool = False) -> list[dict]:
+    """決まった条件が書かれた相談記録（既定では未反映の物だけ）。古い順。"""
+    d = datastore.load("consultations.json")
+    if _with_ids(d):
+        datastore.save("consultations.json", d)
+    out = []
+    for r in d.get("records", []):
+        if not str(r.get("conditions", "")).strip():
+            continue
+        if r.get("reflected") and not include_reflected:
+            continue
+        out.append(r)
+    return out
+
+
+def pending_consultations() -> list[dict]:
+    return consultation_records(False)
+
+
+def mark_reflected(ids: list[str], reflected: bool = True, patterns_version: str = "") -> int:
+    """相談記録に「反映済み」の印を付ける（reflected=False で外す）。変えた件数を返す。"""
+    d = datastore.load("consultations.json")
+    _with_ids(d)
+    want, n = set(ids), 0
+    for r in d.get("records", []):
+        if r.get("id") in want:
+            r["reflected"] = bool(reflected)
+            if reflected:
+                r["reflected_at"] = _now()
+                if patterns_version:
+                    r["reflected_patterns_version"] = patterns_version
+            else:
+                r.pop("reflected_at", None)
+                r.pop("reflected_patterns_version", None)
+            n += 1
+    datastore.save("consultations.json", d)
+    return n
+
+
+def export_text(recs: list[dict]) -> str:
+    """Muse に渡す書き出し文（映画名・見せ場・決まった条件・足したパターン ID）。"""
+    pdata = datastore.load("patterns.json")
+    pats = pdata.get("patterns", [])
+    lines = [
+        "# シネマバイブ 相談記録の書き出し（共通パターン集へ未反映の条件）",
+        "",
+        f"書き出し日時: {_now()}",
+        f"アプリ: シネマバイブ v{__version__}",
+        f"今のパターン集の版: {pdata.get('patterns_version', '')}（{len(pats)} 種）",
+        f"件数: {len(recs)}",
+        "",
+        "## Muse へのお願い",
+        "下の「決まった条件」を、共通シーンパターン集（patterns.json）に足せるパターンの形に直し、",
+        "パターン集へ追加・修正する指示文を作ってください。既にあるパターンを直す方がよい時はその ID を挙げてください。",
+        "",
+    ]
+    for i, r in enumerate(recs, 1):
+        pc = r.get("patterns_changed") or []
+        lines += [
+            f"## {i}. {r.get('movie') or r.get('file') or '（映画名なし）'}",
+            f"- 記録 ID: {r.get('id', '')}",
+            f"- 相談日: {r.get('date', '')}",
+            f"- ファイル: {r.get('file', '')}",
+            f"- ジャンル: {r.get('preset', '')}",
+            f"- 相談時のパターン集の版: {r.get('patterns_version', '')}",
+            "- 見せ場:",
+            *[f"    {ln}" for ln in (str(r.get("highlights", "")).strip() or "（記載なし）").splitlines()],
+            "- 決まった条件:",
+            *[f"    {ln}" for ln in str(r.get("conditions", "")).strip().splitlines()],
+            f"- 足したパターン ID: {', '.join(pc) if pc else '（なし）'}",
+            "",
+        ]
+    groups: dict = {}
+    for p in pats:
+        groups.setdefault(p.get("group", ""), []).append(p["id"])
+    lines += ["## 参考: 今のパターン集の ID（グループごと）"]
+    lines += [f"- {g}: {', '.join(ids)}" for g, ids in groups.items()]
+    return "\n".join(lines) + "\n"
+
+
+def export_pending(recs: list[dict] | None = None) -> Path:
+    """未反映の条件をデータフォルダの exports/ にテキストで書き出し、そのパスを返す。"""
+    recs = pending_consultations() if recs is None else recs
+    out_dir = datastore.data_dir() / "exports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"相談の条件_未反映_{_dt.datetime.now():%Y%m%d-%H%M%S}.txt"
+    path.write_text(export_text(recs), encoding="utf-8")
+    return path
 
 
 # ---------------------------------------------------------------- 好み記録

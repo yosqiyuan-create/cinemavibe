@@ -20,7 +20,7 @@ from ..media.source import MediaSource
 from ..media.subtitles import SubtitleTrack, load_srt, parse_srt
 from ..playback import TEST_SECONDS, Gains, HapticEngine, MediaClock, test_pattern
 from ..script_format import Script
-from .dialogs import ConsultDialog, ExternalSyncDialog, FeedbackDialog, SdkSettingsDialog
+from .dialogs import ConsultDialog, ExternalSyncDialog, FeedbackDialog, ReflectDialog, SdkSettingsDialog
 from .editor import ScriptEditor
 from .errors import show_error, show_exception
 from .log_window import LogWindow
@@ -383,6 +383,9 @@ class MainWindow(QMainWindow):
         g.addWidget(self.lbl_devices, 3, 0, 1, 4)
         return w
 
+    def reflect_consultations(self):
+        ReflectDialog(self).exec()
+
     def sdk_settings(self):
         if SdkSettingsDialog(self).exec():
             log.info("設定", "bHaptics の設定を保存しました（次の「接続」から反映）")
@@ -393,14 +396,15 @@ class MainWindow(QMainWindow):
         for i, (text, fn) in enumerate((("鑑賞後の感想・修正…", self.feedback),
                                         ("台本を開く…", self.open_script),
                                         ("台本を作り直す", lambda: self.start_analysis(force=True)),
-                                        ("データフォルダを開く", lambda: datastore.open_folder(datastore.data_dir())))):
+                                        ("データフォルダを開く", lambda: datastore.open_folder(datastore.data_dir())),
+                                        ("相談の条件をパターン集へ…", self.reflect_consultations))):
             b = QPushButton(text)
             b.clicked.connect(fn)
             g.addWidget(b, i // 2, i % 2)
         lab = QLabel("パターン集・配置・プリセット・各記録はデータフォルダの JSON です。編集すると次の変換・再生から反映されます。")
         lab.setWordWrap(True)
         lab.setStyleSheet("color:#888")
-        g.addWidget(lab, 2, 0, 1, 2)
+        g.addWidget(lab, 3, 0, 1, 2)
         return w
 
     def _load_settings(self):
@@ -593,7 +597,7 @@ class MainWindow(QMainWindow):
         dlg = ConsultDialog(self, self.source.display, list(self.presets.values()), self.cmb_preset.currentData())
         if dlg.exec():
             h, c, pats, preset, pv = dlg.values()
-            records.add_consultation(self.cid, self.source.file_name, h, c, pats, preset, pv)
+            records.add_consultation(self.cid, self.source.file_name, h, c, pats, preset, pv, movie=self.source.display)
             records.set_movie_pref(self.cid, preset=preset)
             self.cmb_preset.setCurrentIndex(max(0, self.cmb_preset.findData(preset)))
             log.info("相談", f"相談記録を付けました（ジャンル {preset}、パターン集 {pv}）: {self.source.display}")

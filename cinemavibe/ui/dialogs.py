@@ -4,7 +4,9 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
+                               QHBoxLayout, QHeaderView, QLabel, QMessageBox, QTableWidget, QTableWidgetItem,
                                QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout)
 
 from .. import datastore, records
@@ -20,7 +22,9 @@ class ConsultDialog(QDialog):
         lay = QVBoxLayout(self)
         info = QLabel(f"<b>{movie_name}</b><br>"
                       "Muse との相談はアプリの外で行い、決まった条件は共通のシーンパターン集（patterns.json）に足してください。"
-                      "ここではその記録を残します（映画専用の上書き設定にはなりません）。")
+                      "ここではその記録を残します（映画専用の上書き設定にはなりません）。<br>"
+                      "書いた「決まった条件」は「鑑賞後・データ」タブの「相談の条件をパターン集へ」に未反映として並び、"
+                      "テキストに書き出して Muse に渡せます。")
         info.setWordWrap(True)
         lay.addWidget(info)
         form = QFormLayout()
@@ -220,3 +224,105 @@ class SdkSettingsDialog(QDialog):
             b["frame_ms"] = 60
         datastore.save("settings.json", self.data)
         self.accept()
+
+
+class ReflectDialog(QDialog):
+    """相談記録の「決まった条件」のうち、共通パターン集へまだ反映していない物の一覧・書き出し・反映済みの印。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle("相談の条件をパターン集へ（未反映の一覧）")
+        self.resize(1000, 520)
+        lay = QVBoxLayout(self)
+        info = QLabel("相談で決まった条件は、共通パターン集（patterns.json）に足されて初めて次の変換に効きます。\n"
+                      "①「テキストに書き出す」→ ② その書き出しファイルを Muse に渡す → ③ Muse が作った指示どおりにパターン集へ足す → "
+                      "④ 済んだ記録を選んで「反映済みにする」。アプリが文章を自動でパターンに変えることはしません。")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        top = QHBoxLayout()
+        self.show_done = QCheckBox("反映済みも表示する")
+        self.show_done.toggled.connect(self.reload)
+        top.addWidget(self.show_done)
+        top.addStretch(1)
+        self.count = QLabel()
+        top.addWidget(self.count)
+        lay.addLayout(top)
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["状態", "相談日", "映画", "ジャンル", "見せ場", "決まった条件", "足したパターン ID"])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setWordWrap(True)
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(4, QHeaderView.Stretch)
+        hh.setSectionResizeMode(5, QHeaderView.Stretch)
+        lay.addWidget(self.table, 1)
+        row = QHBoxLayout()
+        self.btn_export = QPushButton("テキストに書き出す（未反映をすべて）")
+        self.btn_export.setDefault(True)
+        self.btn_export.clicked.connect(self.export)
+        self.btn_mark = QPushButton("選んだ記録を反映済みにする")
+        self.btn_mark.clicked.connect(lambda: self.mark(True))
+        self.btn_unmark = QPushButton("選んだ記録を未反映に戻す")
+        self.btn_unmark.clicked.connect(lambda: self.mark(False))
+        close = QPushButton("閉じる")
+        close.clicked.connect(self.accept)
+        for b in (self.btn_export, self.btn_mark, self.btn_unmark):
+            row.addWidget(b)
+        row.addStretch(1)
+        row.addWidget(close)
+        lay.addLayout(row)
+        self.last_export = None
+        self.reload()
+
+    def reload(self):
+        self.recs = records.consultation_records(include_reflected=self.show_done.isChecked())
+        self.table.setRowCount(len(self.recs))
+        for i, r in enumerate(self.recs):
+            vals = ["反映済み" if r.get("reflected") else "未反映", str(r.get("date", "")).replace("T", " "),
+                    r.get("movie") or r.get("file", ""), r.get("preset", ""), r.get("highlights", ""),
+                    r.get("conditions", ""), ", ".join(r.get("patterns_changed") or [])]
+            for j, v in enumerate(vals):
+                self.table.setItem(i, j, QTableWidgetItem(str(v)))
+        self.table.resizeRowsToContents()
+        pending = sum(1 for r in self.recs if not r.get("reflected"))
+        self.count.setText(f"未反映 {pending} 件")
+        self.btn_export.setEnabled(pending > 0)
+        self.btn_unmark.setVisible(self.show_done.isChecked())
+
+    def _selected_ids(self):
+        rows = sorted({i.row() for i in self.table.selectedIndexes()})
+        return [self.recs[i]["id"] for i in rows if i < len(self.recs)]
+
+    def export(self):
+        pend = [r for r in self.recs if not r.get("reflected")]
+        path = records.export_pending(pend)
+        self.last_export = path
+        from ..logbus import log
+        log.info("相談", f"未反映の相談条件 {len(pend)} 件を書き出しました: {path}")
+        box = QMessageBox(self)
+        box.setWindowTitle("書き出しました")
+        box.setText(f"未反映の条件 {len(pend)} 件を書き出しました。このファイルを Muse に渡してください。\n\n{path}")
+        open_btn = box.addButton("フォルダを開く", QMessageBox.ActionRole)
+        copy_btn = box.addButton("中身をコピー", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Ok)
+        box.exec()
+        if box.clickedButton() is open_btn:
+            datastore.open_folder(path.parent)
+        elif box.clickedButton() is copy_btn:
+            QGuiApplication.clipboard().setText(path.read_text(encoding="utf-8"))
+
+    def mark(self, done: bool):
+        ids = self._selected_ids()
+        if not ids:
+            QMessageBox.information(self, "相談記録", "一覧から記録を選んでください（複数選べます）。")
+            return
+        if done and QMessageBox.question(
+                self, "反映済みにする",
+                f"選んだ {len(ids)} 件を「反映済み」にして、未反映の一覧から外しますか？\n"
+                "（パターン集への追加が済んでいることを確認してから押してください。後で未反映に戻せます）") != QMessageBox.Yes:
+            return
+        pv = str(datastore.load("patterns.json").get("patterns_version", ""))
+        n = records.mark_reflected(ids, done, pv)
+        from ..logbus import log
+        log.info("相談", f"{n} 件を{'反映済み' if done else '未反映'}にしました（パターン集の版 {pv}）")
+        self.reload()

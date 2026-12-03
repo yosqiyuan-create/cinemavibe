@@ -1,7 +1,7 @@
 {
  "format": "cinemavibe-patterns",
  "version": 1,
- "patterns_version": "2026.12.03-1",
+ "patterns_version": "2026.12.03-2",
  "note": "シーンパターン集。本体とは分離したデータ。Muse との相談・鑑賞後の感想で人が直して育てる。",
  "thresholds": {
   "burst_gap_s": 0.35,
@@ -1861,6 +1861,563 @@
      "duration": 0.08
     }
    ]
+  },
+  {
+   "id": "jp_gallimimus_herd",
+   "name": "ガリミムスの群れの通過",
+   "group": "ジュラシック・パーク",
+   "category": "ジュラシック・パーク",
+   "priority": 22,
+   "layer": "front",
+   "match": {
+    "kind": "burst",
+    "count_min": 10,
+    "dur_min": 2.0,
+    "sharp_max": 0.3,
+    "level_max": 0.85
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "scatter",
+     "per_peak": true,
+     "regions": [
+      "全体",
+      "両足"
+     ],
+     "motors_min": 1,
+     "motors_max": 3,
+     "intensity_min": 20,
+     "intensity_max": 50,
+     "duration": 0.06
+    },
+    {
+     "at": 0,
+     "effect": "sweep",
+     "regions": [
+      "全体",
+      "両腕",
+      "両足"
+     ],
+     "path": "left_right",
+     "step": "spread_scene",
+     "intensity": 35
+    }
+   ],
+   "note": "大勢の足音が全体に細かく連続し、通過する方向（左→右）へ流れる。音から向きは分からないので向きは固定"
+  },
+  {
+   "id": "jp_dilophosaurus",
+   "name": "ディロフォサウルス（襟が開く・毒）",
+   "group": "ジュラシック・パーク",
+   "category": "ジュラシック・パーク",
+   "priority": 14,
+   "layer": "front",
+   "match": {
+    "kind": "peaks",
+    "count_min": 2,
+    "count_max": 2,
+    "interval_min": 0.3,
+    "interval_max": 1.2,
+    "sharp_min": 0.3,
+    "level_max": 0.85
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "胸上部",
+      "肩"
+     ],
+     "intensity": 85,
+     "duration": 0.08,
+     "scale_by_level": false
+    },
+    {
+     "at": 0.35,
+     "effect": "sweep",
+     "regions": [
+      "前"
+     ],
+     "path": "diagonal",
+     "step": 0.025,
+     "intensity": 65,
+     "duration": 0.06
+    }
+   ],
+   "note": "襟が開く瞬間に鋭く短く。毒は一筋の線（「切られた時」の応用）"
+  },
+  {
+   "id": "jp_electric_fence",
+   "name": "電気柵の感電",
+   "group": "ジュラシック・パーク",
+   "category": "ジュラシック・パーク",
+   "priority": 21,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_max": 0.25,
+    "level_min": 0.6,
+    "dur_max": 2.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "全体",
+      "両腕",
+      "両足"
+     ],
+     "intensity": 100,
+     "duration": 0.15,
+     "scale_by_level": false,
+     "type": "peak"
+    },
+    {
+     "at": 0.1,
+     "effect": "scatter",
+     "count": 25,
+     "interval": 0.04,
+     "regions": [
+      "全体",
+      "両腕",
+      "両足"
+     ],
+     "motors_min": 10,
+     "motors_max": 20,
+     "intensity_min": 85,
+     "intensity_max": 100,
+     "duration": 0.05,
+     "type": "peak"
+    }
+   ],
+   "note": "全体にビリビリと細かい振動を短く（約1秒）最大で"
+  },
+  {
+   "id": "ex_head_turn",
+   "name": "首が回る",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 23,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "peaks",
+     "burst"
+    ],
+    "count_min": 6,
+    "dur_min": 1.5,
+    "level_max": 0.45,
+    "sharp_max": 0.4
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "sweep",
+     "regions": [
+      "胸上部"
+     ],
+     "path": "left_right",
+     "step": 0.12,
+     "intensity": 45,
+     "duration": 0.16
+    },
+    {
+     "at": 0.48,
+     "effect": "hit",
+     "regions": [
+      "右腕"
+     ],
+     "intensity": 45,
+     "duration": 0.12
+    },
+    {
+     "at": 0.6,
+     "effect": "sweep",
+     "regions": [
+      "肩"
+     ],
+     "path": "diagonal",
+     "step": 0.12,
+     "intensity": 45,
+     "duration": 0.16
+    },
+    {
+     "at": 1.08,
+     "effect": "hit",
+     "regions": [
+      "左腕"
+     ],
+     "intensity": 45,
+     "duration": 0.12
+    },
+    {
+     "at": 1.2,
+     "effect": "sweep",
+     "regions": [
+      "胸上部"
+     ],
+     "path": "left_right",
+     "step": 0.12,
+     "intensity": 45,
+     "duration": 0.16
+    },
+    {
+     "at": 1.68,
+     "effect": "hit",
+     "regions": [
+      "右腕"
+     ],
+     "intensity": 45,
+     "duration": 0.12
+    },
+    {
+     "at": 1.8,
+     "effect": "sweep",
+     "regions": [
+      "肩"
+     ],
+     "path": "diagonal",
+     "step": 0.12,
+     "intensity": 45,
+     "duration": 0.16
+    }
+   ],
+   "note": "胸上部（左→右）→ 右腕 → 背中の肩（右→左）→ 左腕 と、上半身を一周するように順番に走る。約2周"
+  },
+  {
+   "id": "ex_spider_walk",
+   "name": "蜘蛛歩き",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 22,
+   "layer": "front",
+   "match": {
+    "kind": "burst",
+    "dur_min": 1.0,
+    "level_min": 0.45,
+    "level_max": 0.85
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "scatter",
+     "per_peak": true,
+     "regions": [
+      "背中"
+     ],
+     "motors_min": 1,
+     "motors_max": 3,
+     "intensity_min": 30,
+     "intensity_max": 70,
+     "duration": 0.06
+    }
+   ],
+   "note": "背中をバタバタと不規則に這う（1歩ごとに場所も強さもバラバラ）"
+  },
+  {
+   "id": "ex_merrin_heart",
+   "name": "メリン神父の心臓（速い→遅い→止まる）",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 14,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.4,
+    "interval_max": 1.6,
+    "low_ratio_min": 0.4,
+    "level_max": 0.5,
+    "envelope": [
+     "fall"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "pulse",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 40,
+     "duration": 0.12,
+     "period": 0.45,
+     "period_end": 1.8,
+     "count": 12,
+     "fade_to": 4,
+     "type": "low"
+    }
+   ],
+   "note": "ブレードランナー「ロイの最期」と同じ型。鼓動が速い→遅い→止まる。止まった後は振動ゼロ"
+  },
+  {
+   "id": "ex_holy_water",
+   "name": "聖水を振る",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 12,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_max": 0.25,
+    "level_min": 0.2,
+    "level_max": 0.6,
+    "dur_min": 1.0,
+    "dur_max": 8.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "胸",
+      "腹",
+      "両腕"
+     ],
+     "rate": 10,
+     "intensity_min": 12,
+     "intensity_max": 30,
+     "duration": 0.04,
+     "span": "scene",
+     "leave_silence": 0.5,
+     "type": "peak"
+    }
+   ],
+   "note": "細かい振動がパラパラ（雨の応用）。体の前に水滴が当たる感じ"
+  },
+  {
+   "id": "ex_stairs_fall",
+   "name": "階段落ち",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 21,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "level_min": 0.7,
+    "dur_max": 0.8
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "全体",
+      "両腕",
+      "両足"
+     ],
+     "intensity": 100,
+     "duration": 0.3,
+     "scale_by_level": false,
+     "type": "low"
+    }
+   ],
+   "note": "落下中は無振動、着地の瞬間だけ全体に大きな一発"
+  },
+  {
+   "id": "zombie_moan_chorus",
+   "name": "うめき声の合唱",
+   "group": "ゾンビ",
+   "category": "環境・身体・気配",
+   "priority": 15,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.35,
+    "level_max": 0.6,
+    "dur_min": 2.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 20,
+     "depth": 0.5,
+     "period": 1.3,
+     "duration": "scene",
+     "type": "low"
+    },
+    {
+     "at": 0.3,
+     "effect": "flicker",
+     "regions": [
+      "胸"
+     ],
+     "rate": 2.5,
+     "intensity_min": 8,
+     "intensity_max": 30,
+     "duration": 0.35,
+     "span": "scene",
+     "leave_silence": 1.0,
+     "type": "low"
+    }
+   ],
+   "note": "胸に低い不規則なうなりが重なる。終わりの1秒は振動を残さない"
+  },
+  {
+   "id": "zombie_fast_steps",
+   "name": "高速ゾンビの足音",
+   "group": "ゾンビ",
+   "category": "環境・身体・気配",
+   "priority": 22,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "periodic",
+     "burst"
+    ],
+    "interval_max": 0.45,
+    "sharp_max": 0.3,
+    "level_min": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "左足",
+      "右足"
+     ],
+     "alternate": true,
+     "intensity": 75,
+     "duration": 0.08,
+     "fallback_regions": [
+      "背中下部"
+     ]
+    },
+    {
+     "at": 0,
+     "effect": "scatter",
+     "per_peak": true,
+     "regions": [
+      "背中下部",
+      "腹の下部"
+     ],
+     "motors_min": 1,
+     "motors_max": 2,
+     "intensity_min": 40,
+     "intensity_max": 75,
+     "duration": 0.07
+    }
+   ],
+   "note": "速く強く、左右バラバラに速く移動（ラプトルの足音の応用）"
+  },
+  {
+   "id": "zombie_barricade",
+   "name": "バリケード・ドアを叩く",
+   "group": "ゾンビ",
+   "category": "環境・身体・気配",
+   "priority": 16,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.5,
+    "interval_max": 2.0,
+    "low_ratio_min": 0.3,
+    "level_min": 0.45,
+    "envelope": [
+     "rise",
+     "flat"
+    ]
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "胸",
+      "腹"
+     ],
+     "intensity": 70,
+     "duration": 0.2,
+     "ramp": true,
+     "type": "low"
+    }
+   ],
+   "note": "等間隔にドン、ドン。だんだん強く（間隔が詰まれば速く）。破れる瞬間は zombie_barricade_break"
+  },
+  {
+   "id": "zombie_barricade_break",
+   "name": "バリケードが破れる瞬間",
+   "group": "ゾンビ",
+   "category": "環境・身体・気配",
+   "priority": 26,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "level_min": 0.75,
+    "dur_max": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "全体",
+      "両腕",
+      "両足"
+     ],
+     "intensity": 100,
+     "duration": 0.35,
+     "scale_by_level": false,
+     "type": "low"
+    },
+    {
+     "at": 0.05,
+     "effect": "scatter",
+     "count": 6,
+     "interval": 0.06,
+     "regions": [
+      "全体"
+     ],
+     "motors_min": 6,
+     "motors_max": 12,
+     "intensity_min": 60,
+     "intensity_max": 100,
+     "duration": 0.06
+    }
+   ],
+   "note": "叩く音の後の短く大きな衝撃で、全体へ大きな一発"
+  },
+  {
+   "id": "zombie_spasm",
+   "name": "感染・変異の痙攣",
+   "group": "ゾンビ",
+   "category": "環境・身体・気配",
+   "priority": 16,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "level_min": 0.55,
+    "low_ratio_max": 0.4,
+    "dur_min": 1.0,
+    "dur_max": 8.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "scatter",
+     "count": "scene",
+     "interval": 0.06,
+     "regions": [
+      "全体",
+      "両腕",
+      "両足"
+     ],
+     "motors_min": 2,
+     "motors_max": 6,
+     "intensity_min": 15,
+     "intensity_max": 45,
+     "duration": 0.05,
+     "type": "peak"
+    }
+   ],
+   "note": "細かい震えが全体にバラバラ（ベッドの揺れの応用）"
   }
  ]
 }
