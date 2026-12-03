@@ -148,6 +148,7 @@ def detect_atoms(low_db: np.ndarray, rms_db: np.ndarray, hf_db: np.ndarray, p: d
     dominance = low_db - rms_w
     low_ratio = np.clip((dominance + 20.0) / 20.0, 0, 1)  # 低音の割合 0〜1（-20dB→0, 0dB→1）
     out["level_curve"] = [round(float(x), 3) for x in level[:: int(FPS)]]  # 1秒ごと（シーン判定の補助）
+    out["level_10hz"] = [round(float(x), 3) for x in level[:: int(FPS // 10)]]  # 0.1 秒ごと（映像との突き合わせ用）
 
     # ---- 低音の塊 ----
     low_thr = np.percentile(low_db[audible], p["low_percentile"]) if audible.any() else np.inf

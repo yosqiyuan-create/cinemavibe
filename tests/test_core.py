@@ -320,6 +320,9 @@ def test_iso_dvd_analysis(sample, tmp_path):
     assert pr.audio() and 18 < pr.duration < 22
     s = gen(str(iso))
     assert any(e.region == "胸" and 5.8 < e.start < 6.3 for e in s.events)
+    # ISO でも映像を解析できる（標準入力から流し込み）
+    assert generator.load_summary(src.content_id())["video"] is True
+    assert any(sc.get("visual") == "flash" and 2.8 < sc["start"] < 3.3 for sc in s.scenes)
 
 
 def test_bluray_mpls_parse():

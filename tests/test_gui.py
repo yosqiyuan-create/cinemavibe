@@ -73,3 +73,40 @@ def test_video_view_left_eye_and_zoom(app):
     assert r.width() / r.height() == pytest.approx(16 / 9, rel=0.02)  # ハーフ SBS の左目を 16:9 に伸ばす
     v.set_display(stereo="2d", zoom=True, content=(1920, 816, 0, 132))  # シネスコの黒帯
     assert v.visible_rect.height() == pytest.approx(v.viewport().height(), abs=1)
+
+
+def _wait(app, cond, timeout=120):
+    import time
+
+    t0 = time.time()
+    while not cond() and time.time() - t0 < timeout:
+        app.processEvents()
+        time.sleep(0.02)
+    assert cond()
+
+
+def test_preview_then_consult_shows_detections(app, vision_sample, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from cinemavibe import generator
+    from cinemavibe.ui import main_window
+    from cinemavibe.ui.dialogs import ConsultDialog
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.No)
+    errors = []
+    monkeypatch.setattr(main_window, "show_error", lambda *a, **k: errors.append(a))
+    w = main_window.MainWindow()
+    assert w.chk_video.isChecked()
+    w.load_movie(vision_sample)
+    _wait(app, lambda: w.source is not None and w.probe is not None)
+    w.start_preview()
+    _wait(app, lambda: asked)
+    assert not errors
+    assert "雨の場面 1 箇所" in asked[0] and "雷らしき場面 1 箇所" in asked[0]
+    d = ConsultDialog(w, "映画", list(w.presets.values()), "general", generator.load_summary(w.cid))
+    assert "雷らしき場面 1 箇所" in d.summary_label.text()
+    w.chk_video.setChecked(False)
+    from cinemavibe.media import video_analysis
+    assert video_analysis.settings()["enabled"] is False
+    w.close()

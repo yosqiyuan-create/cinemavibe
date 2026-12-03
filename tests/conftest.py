@@ -25,3 +25,12 @@ def sample(tmp_path_factory):
     out = str(tmp_path_factory.mktemp("m") / "sample.mp4")
     main(out)
     return out
+
+
+@pytest.fixture(scope="session")
+def vision_sample(tmp_path_factory):
+    from make_vision_sample import main
+
+    out = str(tmp_path_factory.mktemp("v") / "sample_vision.mp4")
+    main(out)
+    return out

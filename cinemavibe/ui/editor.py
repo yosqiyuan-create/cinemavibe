@@ -10,7 +10,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayou
 from ..devices import DEVICE_NAMES
 
 KIND_JA = {"low": "低音の塊", "peak": "単発ピーク", "peaks": "ピークの並び", "burst": "連射・乱射",
-           "periodic": "繰り返し", "sustain": "長く続く音", "quiet": "静寂", "scare": "驚かし"}
+           "periodic": "繰り返し", "sustain": "長く続く音", "quiet": "静寂", "scare": "驚かし",
+           "thunder": "雷（光→音）", "rain": "雨（映像）", "flash": "光（映像）", "approach": "接近（映像＋音）",
+           "flicker": "明かりのゆらぎ（映像）"}
 
 
 def group_events(script):

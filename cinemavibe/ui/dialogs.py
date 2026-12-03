@@ -10,15 +10,16 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout)
 
 from .. import datastore, records
+from .editor import KIND_JA
 
 
 class ConsultDialog(QDialog):
     """Muse との相談（アプリの外で行う）の結果を相談記録に残す。"""
 
-    def __init__(self, parent, movie_name: str, presets: list[dict], current_preset: str):
+    def __init__(self, parent, movie_name: str, presets: list[dict], current_preset: str, summary: dict | None = None):
         super().__init__(parent)
         self.setWindowTitle("相談記録を付ける")
-        self.resize(560, 440)
+        self.resize(560, 480)
         lay = QVBoxLayout(self)
         info = QLabel(f"<b>{movie_name}</b><br>"
                       "Muse との相談はアプリの外で行い、決まった条件は共通のシーンパターン集（patterns.json）に足してください。"
@@ -27,6 +28,17 @@ class ConsultDialog(QDialog):
                       "テキストに書き出して Muse に渡せます。")
         info.setWordWrap(True)
         lay.addWidget(info)
+        from ..vision import summary_text
+        if summary and summary.get("video"):
+            st = "解析の結果（判断の材料）: " + summary_text(summary)
+        elif summary:
+            st = f"解析の結果: 音だけで解析済み（場面 {summary.get('scenes', 0)} 個）。映像解析は切ってあります。"
+        else:
+            st = "まだ下見をしていません。上の「下見（解析のみ）」を押すと、雨・雷などの検出数をここで見られます。"
+        self.summary_label = QLabel(st)
+        self.summary_label.setWordWrap(True)
+        self.summary_label.setStyleSheet("background:#eef4ff; color:#123; padding:6px; border-radius:4px;")
+        lay.addWidget(self.summary_label)
         form = QFormLayout()
         self.highlights = QPlainTextEdit()
         self.highlights.setPlaceholderText("相談した見せ場（例: 冒頭の上陸シーン、ラストの爆発）")
@@ -75,7 +87,8 @@ class FeedbackDialog(QDialog):
         best = 0
         for i, sc in enumerate(scenes):
             pats = sorted({e.pattern for e in script.events if e.scene == sc["id"]})
-            self.scene.addItem(f"{sc['start']:.1f}秒〜 {sc['kind']} → {', '.join(pats) or '基本'}", (sc["id"], pats, sc["start"]))
+            kind = KIND_JA.get(sc["kind"], sc["kind"]) + (f"・{sc['direction']}" if sc.get("direction") else "")
+            self.scene.addItem(f"{sc['start']:.1f}秒〜 {kind} → {', '.join(pats) or '基本'}", (sc["id"], pats, sc["start"]))
             if sc["start"] <= now_t:
                 best = i
         self.scene.setCurrentIndex(best)

@@ -1,14 +1,18 @@
-"""台本生成（第6章）: 音声解析 → シーン切り出し → パターン照合 → 振動イベント → 台本ライブラリへ保存。"""
+"""台本生成（第6章）: 音声解析（＋映像解析）→ シーン切り出し → 音と映像の突き合わせ → パターン照合
+→ 振動イベント → 台本ライブラリへ保存。"""
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
+import json
 import random
 from typing import Callable, Optional
 
-from . import analysis, datastore, records
+from . import analysis, datastore, records, vision
 from .devices import Layout
 from .logbus import log
 from .media import ffmpeg_util
+from .media import video_analysis
 from .media.source import MediaSource
 from .patterns import Renderer, choose
 from .scenes import build_scenes
@@ -30,6 +34,94 @@ def load_preset(preset_id: str) -> dict:
             return dict(p, horror_rules=data.get("horror_rules", {}))
     p = data["presets"][0]
     return dict(p, horror_rules=data.get("horror_rules", {}))
+
+
+def _cache_dir():
+    d = datastore.data_dir() / "cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def summary_path(cid: str):
+    return _cache_dir() / f"{cid[:16]}_summary.json"
+
+
+def load_summary(cid: str) -> dict | None:
+    """「下見」や前回の変換で分かった検出数（相談記録の材料）。無ければ None。"""
+    p = summary_path(cid)
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def audio_atoms(source: MediaSource, pr, audio_index: int, progress, should_cancel) -> dict:
+    """音声の解析結果（音の粒）。同じ映画・同じ音声・同じ設定なら前回の結果を使う。"""
+    key = hashlib.sha1(json.dumps([audio_index, analysis.PARAMS, 2], sort_keys=True).encode()).hexdigest()[:10]
+    cache = _cache_dir() / f"{source.content_id()[:16]}_audio_{key}.json"
+    if cache.exists():
+        try:
+            atoms = json.loads(cache.read_text(encoding="utf-8"))
+            log.info("変換", "前回の音声解析の結果を使います")
+            progress(1.0, "音声の解析（前回の結果）")
+            return atoms
+        except Exception:  # noqa: BLE001
+            pass
+    total = int(pr.duration * analysis.SR)
+    atoms = analysis.analyze_audio(ffmpeg_util.iter_audio(source, analysis.SR, audio_index), total,
+                                   progress, should_cancel)
+    tmp = cache.with_suffix(".tmp")
+    tmp.write_text(json.dumps(atoms), encoding="utf-8")
+    tmp.replace(cache)
+    return atoms
+
+
+def analyze(source: MediaSource, audio_index: int, th: dict, pr, progress, should_cancel,
+            use_video: bool | None = None) -> tuple[list[dict], dict, dict]:
+    """音（＋映像）を解析して場面を作る。戻り値: (場面, 音の粒, 検出数のまとめ)。"""
+    vcfg = video_analysis.settings()
+    if use_video is None:
+        use_video = bool(vcfg["enabled"])
+    has_video = any(st.kind == "video" for st in pr.streams)
+    if use_video and not has_video:
+        log.warn("変換", "映像が無いファイルなので、音だけで解析します")
+        use_video = False
+    a_share = 0.45 if use_video else 0.9
+    log.info("変換", f"長さ {pr.duration:.1f} 秒。ffmpeg で音声を取り出して解析します")
+    atoms = audio_atoms(source, pr, audio_index, lambda f, m: progress(f * a_share, m), should_cancel)
+    scenes = build_scenes(atoms, th)
+    summary = {"video": False}
+    if use_video:
+        stereo = "2d" if source.is_iso else ffmpeg_util.detect_3d(source.path, pr)[0]
+        try:
+            vf = video_analysis.analyze_video(source, pr.duration, atoms, stereo,
+                                              lambda f, m: progress(a_share + f * 0.45, m), should_cancel, vcfg)
+        except video_analysis.VideoCancelled:
+            raise analysis.Cancelled()
+        progress(0.91, "音と映像を突き合わせています")
+        scenes, summary = vision.fuse(scenes, atoms, vf, th)
+        summary["video"] = True
+        log.info("変換", "映像との突き合わせ: " + vision.summary_text(summary))
+    else:
+        log.info("変換", "映像解析は使いません（音だけの解析）")
+    summary.update(created=_dt.datetime.now().isoformat(timespec="seconds"), audio_index=audio_index,
+                   scenes=len(scenes))
+    p = summary_path(source.content_id())
+    p.write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+    return scenes, atoms, summary
+
+
+def preview(source: MediaSource, audio_index: int = 0, progress=None, should_cancel=None, probe_result=None) -> dict:
+    """下見（相談の材料）: 台本は作らず、解析と検出数のまとめだけ行う（相談記録が無くてもできる）。"""
+    prog = progress or (lambda f, m: None)
+    pdata = datastore.load("patterns.json")
+    pr = probe_result or ffmpeg_util.probe(source)
+    log.info("下見", f"開始: {source.display}")
+    _, _, summary = analyze(source, audio_index, dict(pdata.get("thresholds", {})), pr, prog, should_cancel)
+    prog(1.0, "完了")
+    return summary
 
 
 def library_path(source: MediaSource):
@@ -62,7 +154,7 @@ def apply_horror(events: list[Event], scenes: list[dict], rules: dict) -> list[E
 def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "general",
              progress: Optional[Callable[[float, str], None]] = None,
              should_cancel: Optional[Callable[[], bool]] = None,
-             probe_result=None, require_consultation: bool = True) -> Script:
+             probe_result=None, require_consultation: bool = True, use_video: bool | None = None) -> Script:
     prog = progress or (lambda f, m: None)
     layout = Layout.load()
     pdata = datastore.load("patterns.json")
@@ -84,14 +176,10 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
 
     prog(0.0, "映画を調べています")
     pr = probe_result or ffmpeg_util.probe(source)
-    total = int(pr.duration * analysis.SR)
     audio = pr.audio()
     lang = audio[audio_index].language if audio_index < len(audio) else ""
-    log.info("変換", f"長さ {pr.duration:.1f} 秒。ffmpeg で音声を取り出して解析します")
-    atoms = analysis.analyze_audio(ffmpeg_util.iter_audio(source, analysis.SR, audio_index), total,
-                                   lambda f, m: prog(f * 0.9, m), should_cancel)
-    prog(0.92, "シーンを切り出してパターンと照合中")
-    scenes = build_scenes(atoms, th)
+    scenes, atoms, summary = analyze(source, audio_index, th, pr, prog, should_cancel, use_video)
+    prog(0.93, "シーンをパターンと照合中")
 
     # 判断記録: 外れが多いパターンは慎重に（今回は使わない）
     skip = set()
@@ -123,9 +211,15 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
             evs += pe
             used[p["id"]] = used.get(p["id"], 0) + 1
         events += evs
-        judgments.append({"scene": sc["id"], "start": sc["start"], "end": sc["end"], "kind": sc["kind"],
-                          "patterns": [p["id"] for p in ch.patterns] or [f"basic_{sc['kind']}"],
-                          "confidence": ch.confidence, "result": None})
+        j = {"scene": sc["id"], "start": sc["start"], "end": sc["end"], "kind": sc["kind"],
+             "patterns": [p["id"] for p in ch.patterns] or [f"basic_{sc['kind']}"],
+             "confidence": ch.confidence, "result": None, "source": sc.get("source", "音")}
+        # 映像で分かったこと（後から本人と Muse が当たり／外れを見直すため）
+        for k in ("visual", "direction", "dir_vec", "dir_conf", "dir_object", "flash_level", "fire", "noise",
+                  "thunder_delay"):
+            if k in sc:
+                j[k] = sc[k]
+        judgments.append(j)
     if preset.get("rules", {}).get("horror"):
         n0 = len(events)
         events = apply_horror(events, scenes, preset.get("horror_rules", {}))
@@ -139,8 +233,9 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
                     layout={"id": layout.id, "motors": layout.counts()},
                     created=_dt.datetime.now().isoformat(timespec="seconds"),
                     patterns_version=pv, preset=preset["id"], seed=seed,
-                    scenes=[{k: s[k] for k in ("id", "kind", "start", "end", "count", "level", "envelope")} for s in scenes],
-                    analysis={"params": analysis.PARAMS, "thresholds": th})
+                    scenes=[{k: s[k] for k in ("id", "kind", "start", "end", "count", "level", "envelope",
+                                               "source", "visual", "direction") if k in s} for s in scenes],
+                    analysis={"params": analysis.PARAMS, "thresholds": th, "video": summary})
     script.renumber()
     path = library_path(source)
     script.save(path)

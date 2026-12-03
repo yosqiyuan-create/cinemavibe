@@ -50,8 +50,8 @@ def test_movie_pattern_chosen_and_rendered(preset_id, pid, sc):
 def test_patterns_count_and_version():
     data = datastore.load("patterns.json")
     ids = [p["id"] for p in data["patterns"]]
-    assert len(ids) == len(set(ids)) == 73
-    assert data["patterns_version"] == "2026.12.03-2"
+    assert len(ids) == len(set(ids)) == 85
+    assert data["patterns_version"] == "2026.12.03-3"
 
 
 def test_head_turn_goes_around_upper_body():

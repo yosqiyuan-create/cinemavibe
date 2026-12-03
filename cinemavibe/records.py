@@ -26,12 +26,15 @@ def find_consultation(content_id: str, file_name: str = "") -> dict | None:
 
 
 def add_consultation(content_id: str, file_name: str, highlights: str, conditions: str,
-                     patterns_changed: list[str], preset: str, patterns_version: str, movie: str = "") -> dict:
+                     patterns_changed: list[str], preset: str, patterns_version: str, movie: str = "",
+                     analysis_summary: dict | None = None) -> dict:
     d = datastore.load("consultations.json")
     rec = {"id": uuid.uuid4().hex[:12], "movie_id": content_id, "file": file_name, "movie": movie or file_name,
            "date": _now(), "consulted": True,
            "highlights": highlights, "conditions": conditions, "patterns_changed": patterns_changed,
            "preset": preset, "patterns_version": patterns_version, "reflected": False}
+    if analysis_summary:
+        rec["analysis_summary"] = analysis_summary  # 相談の時に見た解析の結果（雨○箇所・雷○箇所など）
     d.setdefault("records", []).append(rec)
     datastore.save("consultations.json", d)
     return rec
@@ -122,6 +125,7 @@ def export_text(recs: list[dict]) -> str:
             "- 決まった条件:",
             *[f"    {ln}" for ln in str(r.get("conditions", "")).strip().splitlines()],
             f"- 足したパターン ID: {', '.join(pc) if pc else '（なし）'}",
+            *([f"- 相談時の解析の結果: {_summary_text(r['analysis_summary'])}"] if r.get("analysis_summary") else []),
             "",
         ]
     groups: dict = {}
@@ -130,6 +134,12 @@ def export_text(recs: list[dict]) -> str:
     lines += ["## 参考: 今のパターン集の ID（グループごと）"]
     lines += [f"- {g}: {', '.join(ids)}" for g, ids in groups.items()]
     return "\n".join(lines) + "\n"
+
+
+def _summary_text(sm: dict) -> str:
+    from .vision import summary_text
+
+    return summary_text(sm) if sm.get("video") else f"音だけで解析（場面 {sm.get('scenes', 0)} 個）"
 
 
 def export_pending(recs: list[dict] | None = None) -> Path:

@@ -12,10 +12,10 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, Q
                                QInputDialog, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton,
                                QSlider, QTabWidget, QVBoxLayout, QWidget)
 
-from .. import TITLE, __version__, datastore, generator, records, senders
+from .. import TITLE, __version__, datastore, generator, records, senders, vision
 from ..devices import DEVICE_NAMES, Layout
 from ..logbus import log
-from ..media import ffmpeg_util
+from ..media import ffmpeg_util, video_analysis
 from ..media.source import MediaSource
 from ..media.subtitles import SubtitleTrack, load_srt, parse_srt
 from ..playback import TEST_SECONDS, Gains, HapticEngine, MediaClock, test_pattern
@@ -183,6 +183,14 @@ class MainWindow(QMainWindow):
         top.addWidget(self.header)
         self.btn_open = QPushButton("映画を開く…")
         self.btn_open.clicked.connect(self.open_movie)
+        self.btn_preview = QPushButton("下見（解析のみ）")
+        self.btn_preview.setToolTip("台本は作らず、音と映像を解析して「雨○箇所・雷○箇所」などを出します（相談の材料）。\n"
+                                    "結果は残るので、相談の後の「台本を作る」は解析をやり直さずに済みます。")
+        self.btn_preview.clicked.connect(self.start_preview)
+        self.chk_video = QCheckBox("映像も解析する")
+        self.chk_video.setToolTip("切ると今まで通り音だけで解析します。映像解析は時間がかかりますが、雨・雷・動きの向きが分かります。")
+        self.chk_video.setChecked(bool(video_analysis.settings()["enabled"]))
+        self.chk_video.toggled.connect(self._video_toggled)
         self.btn_consult = QPushButton("相談記録を付ける…")
         self.btn_consult.clicked.connect(self.add_consultation)
         self.btn_analyze = QPushButton("台本を作る")
@@ -191,7 +199,8 @@ class MainWindow(QMainWindow):
         self.btn_edit.clicked.connect(self.open_editor)
         self.btn_log = QPushButton("ログ窓")
         self.btn_log.clicked.connect(self.show_log)
-        for b in (self.btn_open, self.btn_consult, self.btn_analyze, self.btn_edit, self.btn_log):
+        for b in (self.btn_open, self.btn_preview, self.btn_consult, self.btn_analyze, self.chk_video, self.btn_edit,
+                  self.btn_log):
             top.addWidget(b)
         top.addStretch(1)
         self.topbar = QWidget()
@@ -202,8 +211,17 @@ class MainWindow(QMainWindow):
         root.addWidget(self.lbl_files)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
-        self.progress.hide()
-        root.addWidget(self.progress)
+        self.btn_cancel = QPushButton("中断（続きは次回）")
+        self.btn_cancel.setToolTip("解析を止めます。映像解析は途中まで保存され、次は続きから始まります。")
+        self.btn_cancel.clicked.connect(self.cancel_jobs)
+        prow = QHBoxLayout()
+        prow.setContentsMargins(0, 0, 0, 0)
+        prow.addWidget(self.progress, 1)
+        prow.addWidget(self.btn_cancel)
+        self.progress_row = QWidget()
+        self.progress_row.setLayout(prow)
+        self.progress_row.hide()
+        root.addWidget(self.progress_row)
         self.video.setMinimumHeight(280)
         root.addWidget(self.video, 1)
 
@@ -577,7 +595,7 @@ class MainWindow(QMainWindow):
                   f"イベント {len(self.script.events)}: 低音 {c['low']} / ピーク {c['peak']} / 長い音 {c['sustain']}。{devs}）")
         else:
             consult = records.find_consultation(self.cid, self.source.file_name)
-            sc = "台本なし → " + ("「台本を作る」を押してください" if consult else "未相談です。相談記録を付けてから「台本を作る」")
+            sc = "台本なし → " + ("「台本を作る」を押してください" if consult else "未相談です。「下見（解析のみ）」で検出数を見て、相談記録を付けてから「台本を作る」")
         self.lbl_files.setText(f"映画: {mv}\n{sc}")
 
     def set_script(self, script: Script | None, path: Path | None):
@@ -594,14 +612,64 @@ class MainWindow(QMainWindow):
         if not self.source:
             show_error("先に映画を開いてください", "相談記録は映画ごとに付けます。", self)
             return
-        dlg = ConsultDialog(self, self.source.display, list(self.presets.values()), self.cmb_preset.currentData())
+        summary = generator.load_summary(self.cid)
+        dlg = ConsultDialog(self, self.source.display, list(self.presets.values()), self.cmb_preset.currentData(),
+                            summary)
         if dlg.exec():
             h, c, pats, preset, pv = dlg.values()
-            records.add_consultation(self.cid, self.source.file_name, h, c, pats, preset, pv, movie=self.source.display)
+            records.add_consultation(self.cid, self.source.file_name, h, c, pats, preset, pv, movie=self.source.display,
+                                     analysis_summary=summary)
             records.set_movie_pref(self.cid, preset=preset)
             self.cmb_preset.setCurrentIndex(max(0, self.cmb_preset.findData(preset)))
             log.info("相談", f"相談記録を付けました（ジャンル {preset}、パターン集 {pv}）: {self.source.display}")
             self._update_files_label()
+
+    def cancel_jobs(self):
+        for w in list(self.workers):
+            w.cancel()
+        log.info("解析", "中断を指示しました（映像解析は途中まで保存し、次は続きから）")
+
+    def _video_toggled(self, on: bool):
+        video_analysis.set_enabled(on)
+        log.info("設定", "映像も解析します（音と映像を突き合わせる）" if on else "映像解析を切りました（音だけで解析）")
+
+    def start_preview(self):
+        if not self.source:
+            show_error("先に映画を開いてください", "「映画を開く…」で映画ファイル（または ISO）を選んでください。", self)
+            return
+        src, pr = self.source, self.probe
+        audio = self.cmb_audio.currentData() or 0
+        self.btn_preview.setEnabled(False)
+        self.btn_analyze.setEnabled(False)
+        self.progress.setValue(0)
+        self.progress_row.show()
+
+        def job(w):
+            return generator.preview(src, audio, lambda f, m: w.progress.emit(f, m), lambda: w._cancel, probe_result=pr)
+
+        def done(summary):
+            self.progress_row.hide()
+            self.btn_preview.setEnabled(True)
+            self.btn_analyze.setEnabled(True)
+            text = vision.summary_text(summary) if summary.get("video") else "映像解析は切ってあります（音だけで解析しました）。"
+            log.info("下見", text)
+            r = QMessageBox.question(self, "下見が終わりました",
+                                     f"{text}\n\n場面の数: {summary.get('scenes', 0)}\n\n"
+                                     "この結果を見ながら相談記録を付けますか？")
+            if r == QMessageBox.Yes:
+                self.add_consultation()
+
+        def failed(title, detail, ex):
+            self.progress_row.hide()
+            self.btn_preview.setEnabled(True)
+            self.btn_analyze.setEnabled(True)
+            if ex.__class__.__name__ == "Cancelled":
+                log.info("下見", "中断しました（映像解析は途中まで保存。次は続きから）")
+                return
+            show_error(title, detail, self)
+
+        w = self._run(job, "下見（解析）に失敗しました", done, failed)
+        w.progress.connect(lambda f, m: (self.progress.setValue(int(f * 1000)), self.progress.setFormat(f"{m}… %p%")))
 
     def start_analysis(self, force: bool = False):
         if not self.source:
@@ -616,24 +684,28 @@ class MainWindow(QMainWindow):
         preset = self.cmb_preset.currentData() or "general"
         self.btn_analyze.setEnabled(False)
         self.progress.setValue(0)
-        self.progress.show()
+        self.progress_row.show()
 
         def job(w):
             return generator.generate(src, audio, preset, lambda f, m: w.progress.emit(f, m),
                                       lambda: w._cancel, probe_result=pr)
 
-        w = self._run(job, "台本作り（音声解析）に失敗しました", self._analysis_done, self._analysis_failed)
+        w = self._run(job, "台本作り（音声・映像の解析）に失敗しました", self._analysis_done, self._analysis_failed)
         w.progress.connect(lambda f, m: (self.progress.setValue(int(f * 1000)), self.progress.setFormat(f"{m}… %p%")))
 
     def _analysis_done(self, script):
-        self.progress.hide()
+        self.progress_row.hide()
         self.btn_analyze.setEnabled(True)
         self.set_script(script, generator.library_path(self.source))
         self.statusBar().showMessage("台本を作りました（ライブラリに保存）", 10000)
 
     def _analysis_failed(self, title, detail, ex):
-        self.progress.hide()
+        self.progress_row.hide()
         self.btn_analyze.setEnabled(True)
+        if ex.__class__.__name__ == "Cancelled":
+            log.info("変換", "中断しました（映像解析は途中まで保存。次は続きから）")
+            self.statusBar().showMessage("解析を中断しました（次は続きから）", 10000)
+            return
         if isinstance(ex, generator.NotConsulted):
             r = QMessageBox.question(self, "未相談です", f"{ex}\n\n今ここで相談記録を付けますか？")
             if r == QMessageBox.Yes:
@@ -953,7 +1025,7 @@ class MainWindow(QMainWindow):
     def _run(self, fn, title, ok, ng=None) -> Worker:
         w = Worker(fn, title)
         w.done.connect(ok)
-        w.failed.connect(ng or (lambda t, d, ex: (self.progress.hide(), show_error(t, d, self))))
+        w.failed.connect(ng or (lambda t, d, ex: (self.progress_row.hide(), show_error(t, d, self))))
         w.finished.connect(lambda: self.workers.remove(w) if w in self.workers else None)
         self.workers.append(w)
         w.start()

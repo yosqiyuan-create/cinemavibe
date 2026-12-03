@@ -1,7 +1,7 @@
 {
  "format": "cinemavibe-patterns",
  "version": 1,
- "patterns_version": "2026.12.03-2",
+ "patterns_version": "2026.12.03-3",
  "note": "シーンパターン集。本体とは分離したデータ。Muse との相談・鑑賞後の感想で人が直して育てる。",
  "thresholds": {
   "burst_gap_s": 0.35,
@@ -16,7 +16,36 @@
   "quiet_percentile": 25,
   "scare_jump_db": 16.0,
   "scare_min_level": 0.6,
-  "rise_db": 6.0
+  "rise_db": 6.0,
+  "visual": {
+   "flash_jump": 0.12,
+   "flash_refractory_s": 0.6,
+   "flash_color_jump": 0.2,
+   "flash_fire_rise": 0.05,
+   "flash_sync_s": 0.3,
+   "thunder_delay_min_s": 0.25,
+   "thunder_delay_max_s": 8.0,
+   "rain_noise_min": 0.01,
+   "rain_noise_ratio": 2.5,
+   "rain_noise_share": 0.35,
+   "rain_min_s": 3.0,
+   "rain_level_max": 0.7,
+   "approach_window_s": 3.0,
+   "approach_min_s": 2.0,
+   "approach_motion_rise": 1.5,
+   "approach_motion_min": 0.01,
+   "approach_level_rise": 0.12,
+   "approach_max_step": 0.25,
+   "flicker_dark_max": 0.3,
+   "flicker_std_min": 0.006,
+   "flicker_motion_max": 0.03,
+   "flicker_crossings_min": 2.0,
+   "flicker_min_s": 3.0,
+   "dir_before_s": 0.5,
+   "dir_after_s": 0.3,
+   "dir_min_move": 0.12,
+   "dir_min_flow": 0.05
+  }
  },
  "fallback": {
   "low": [
@@ -102,7 +131,70 @@
     "duration": 0.25
    }
   ],
-  "quiet": []
+  "quiet": [],
+  "thunder": [
+   {
+    "at": 0,
+    "at_peak": 0,
+    "effect": "hit",
+    "regions": [
+     "胸上部"
+    ],
+    "intensity": 25,
+    "duration": 0.06,
+    "type": "peak"
+   },
+   {
+    "at": 0,
+    "at_peak": 1,
+    "effect": "hit",
+    "regions": [
+     "背中"
+    ],
+    "intensity": 80,
+    "duration": 0.4,
+    "type": "low"
+   }
+  ],
+  "rain": [
+   {
+    "at": 0,
+    "effect": "flicker",
+    "regions": [
+     "全体"
+    ],
+    "rate": 6,
+    "intensity_min": 8,
+    "intensity_max": 22,
+    "duration": 0.05,
+    "span": "scene"
+   }
+  ],
+  "flash": [
+   {
+    "at": 0,
+    "effect": "hit",
+    "regions": [
+     "胸上部"
+    ],
+    "intensity": 20,
+    "duration": 0.05,
+    "type": "peak"
+   }
+  ],
+  "approach": [
+   {
+    "at": 0,
+    "effect": "crescendo",
+    "regions": [
+     "前"
+    ],
+    "from": 0,
+    "to": 45,
+    "duration": "scene"
+   }
+  ],
+  "flicker": []
  },
  "patterns": [
   {
@@ -2418,6 +2510,434 @@
     }
    ],
    "note": "細かい震えが全体にバラバラ（ベッドの揺れの応用）"
+  },
+  {
+   "id": "thunder",
+   "name": "雷（光 → 遅れて音）",
+   "group": "映像",
+   "category": "映像",
+   "priority": 20,
+   "layer": "front",
+   "match": {
+    "kind": "thunder"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "at_peak": 0,
+     "effect": "hit",
+     "regions": [
+      "胸上部",
+      "肩"
+     ],
+     "intensity": 30,
+     "duration": 0.06,
+     "scale_by_level": false,
+     "type": "peak"
+    },
+    {
+     "at": 0,
+     "at_peak": 1,
+     "effect": "sweep",
+     "regions": [
+      "背中"
+     ],
+     "path": "fall",
+     "travel": 0.4,
+     "intensity": 85,
+     "intensity_end": 55,
+     "duration": 0.35,
+     "type": "low"
+    },
+    {
+     "at": 0.3,
+     "at_peak": 1,
+     "effect": "wave",
+     "regions": [
+      "背中",
+      "腹の下部"
+     ],
+     "intensity": 28,
+     "depth": 0.5,
+     "period": 0.5,
+     "duration": 1.5,
+     "type": "low"
+    }
+   ],
+   "note": "稲光の瞬間に胸の上がかすかに光るように、遅れて来る雷鳴で背中を上から下へ重く"
+  },
+  {
+   "id": "explosion_flash",
+   "name": "爆発・閃光（光と爆音が同時）",
+   "group": "映像",
+   "category": "映像",
+   "priority": 24,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "low",
+     "scare"
+    ],
+    "visual": "flash",
+    "level_min": 0.45
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "背中下部",
+      "腹の下部"
+     ],
+     "intensity": 80,
+     "duration": 0.18,
+     "type": "low"
+    },
+    {
+     "at": 0,
+     "effect": "sweep",
+     "regions": [
+      "背中",
+      "両腕",
+      "両足"
+     ],
+     "path": "spread",
+     "travel": 0.3,
+     "intensity": 100,
+     "intensity_end": 55,
+     "duration": 0.25,
+     "type": "low"
+    }
+   ],
+   "note": "背中の中心から体の外へ広がる衝撃（爆発で胸は震わせない決まりは従来通り）。閃光が映っている爆発だけに使う"
+  },
+  {
+   "id": "rain_seen",
+   "name": "雨（画面に見える雨）",
+   "group": "共通",
+   "category": "環境・身体・気配",
+   "priority": 7,
+   "layer": "base",
+   "match": {
+    "kind": "rain"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "全体"
+     ],
+     "rate": 6,
+     "intensity_min": 8,
+     "intensity_max": 22,
+     "duration": 0.05,
+     "span": "scene"
+    },
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "両腕"
+     ],
+     "rate": 3,
+     "intensity_min": 6,
+     "intensity_max": 16,
+     "duration": 0.05,
+     "span": "scene"
+    }
+   ],
+   "note": "音は小さくても画面に雨が映っている間、弱い振動を流し続ける"
+  },
+  {
+   "id": "flash_light",
+   "name": "光だけ（稲光・フラッシュ）",
+   "group": "映像",
+   "category": "映像",
+   "priority": 10,
+   "layer": "front",
+   "match": {
+    "kind": "flash"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "胸上部"
+     ],
+     "intensity": 25,
+     "duration": 0.05,
+     "type": "peak"
+    }
+   ],
+   "note": "音の無い光。ごく弱く一瞬だけ"
+  },
+  {
+   "id": "approach_seen",
+   "name": "何かが近づいてくる（動きと音が大きくなる）",
+   "group": "映像",
+   "category": "映像",
+   "priority": 15,
+   "layer": "front",
+   "match": {
+    "kind": "approach"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "前"
+     ],
+     "from": 0,
+     "to": 55,
+     "duration": "scene"
+    },
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "両足"
+     ],
+     "from": 0,
+     "to": 40,
+     "duration": "scene"
+    }
+   ],
+   "note": "体の前から少しずつ強く"
+  },
+  {
+   "id": "candle_flicker",
+   "name": "ろうそく・明かりのゆらぎ",
+   "group": "映像",
+   "category": "映像",
+   "priority": 9,
+   "layer": "front",
+   "match": {
+    "kind": "flicker"
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "effect": "flicker",
+     "regions": [
+      "胸"
+     ],
+     "rate": 1.2,
+     "intensity_min": 3,
+     "intensity_max": 10,
+     "duration": 0.15,
+     "span": "scene",
+     "leave_silence": 1.5
+    }
+   ],
+   "note": "暗い画面のちらつきに合わせ、胸がごく弱く不規則に。終わりの 1.5 秒は無振動"
+  },
+  {
+   "id": "traj_slash_rd",
+   "name": "斬撃（右上→左下）",
+   "group": "軌跡",
+   "category": "軌跡",
+   "priority": 17,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "peak",
+     "peaks"
+    ],
+    "direction": "右上→左下",
+    "dir_object_min": 1
+   },
+   "steps": [
+    {
+     "at": -0.12,
+     "effect": "sweep",
+     "regions": [
+      "前"
+     ],
+     "path": "slash_rd",
+     "travel": 0.18,
+     "intensity": 90,
+     "intensity_end": 60,
+     "duration": 0.07
+    }
+   ],
+   "note": "画面で右上から左下へ動いた瞬間に、体の右肩から左腰へ振動が走る"
+  },
+  {
+   "id": "traj_slash_ld",
+   "name": "斬撃（左上→右下）",
+   "group": "軌跡",
+   "category": "軌跡",
+   "priority": 17,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "peak",
+     "peaks"
+    ],
+    "direction": "左上→右下",
+    "dir_object_min": 1
+   },
+   "steps": [
+    {
+     "at": -0.12,
+     "effect": "sweep",
+     "regions": [
+      "前"
+     ],
+     "path": "slash_ld",
+     "travel": 0.18,
+     "intensity": 90,
+     "intensity_end": 60,
+     "duration": 0.07
+    }
+   ]
+  },
+  {
+   "id": "traj_slash_up",
+   "name": "斬り上げ（下から斜め上へ）",
+   "group": "軌跡",
+   "category": "軌跡",
+   "priority": 17,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "peak",
+     "peaks"
+    ],
+    "direction": [
+     "左下→右上",
+     "右下→左上"
+    ],
+    "dir_object_min": 1
+   },
+   "steps": [
+    {
+     "at": -0.12,
+     "effect": "sweep",
+     "regions": [
+      "前"
+     ],
+     "path": "screen",
+     "travel": 0.18,
+     "intensity": 85,
+     "intensity_end": 55,
+     "duration": 0.07
+    }
+   ]
+  },
+  {
+   "id": "traj_pass",
+   "name": "横切る（弾・物が横に通過）",
+   "group": "軌跡",
+   "category": "軌跡",
+   "priority": 16,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "peak",
+     "peaks",
+     "burst"
+    ],
+    "direction": [
+     "左→右",
+     "右→左"
+    ],
+    "dir_object_min": 1
+   },
+   "steps": [
+    {
+     "at": -0.08,
+     "effect": "sweep",
+     "regions": [
+      "胸",
+      "両腕"
+     ],
+     "path": "screen",
+     "travel": 0.14,
+     "intensity": 70,
+     "duration": 0.06
+    }
+   ],
+   "note": "画面を横切った向きのまま、胸を横に抜ける"
+  },
+  {
+   "id": "traj_fall",
+   "name": "落下（上→下）",
+   "group": "軌跡",
+   "category": "軌跡",
+   "priority": 21,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "low"
+    ],
+    "direction": "上→下",
+    "dir_object_min": 1
+   },
+   "steps": [
+    {
+     "at": -0.35,
+     "effect": "sweep",
+     "regions": [
+      "前",
+      "背中"
+     ],
+     "path": "fall",
+     "travel": 0.3,
+     "intensity": 45,
+     "intensity_end": 70,
+     "duration": 0.1
+    },
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "腹の下部",
+      "背中下部",
+      "両足"
+     ],
+     "intensity": 90,
+     "duration": 0.2,
+     "type": "low"
+    }
+   ],
+   "note": "上から下へ走って、着地・衝突の瞬間に下半身へ一発"
+  },
+  {
+   "id": "traj_rise",
+   "name": "上昇（下→上）",
+   "group": "軌跡",
+   "category": "軌跡",
+   "priority": 21,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "low",
+     "approach"
+    ],
+    "direction": "下→上",
+    "dir_object_min": 1
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "sweep",
+     "regions": [
+      "両足",
+      "前",
+      "背中"
+     ],
+     "path": "rise",
+     "travel": 0.5,
+     "intensity": 70,
+     "intensity_end": 40,
+     "duration": 0.15
+    }
+   ],
+   "note": "足元から頭の方へ（離陸・噴き上がり）"
   }
  ]
 }

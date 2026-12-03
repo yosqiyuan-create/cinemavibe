@@ -39,6 +39,19 @@ class Motor:
         return (self.device, self.index)
 
 
+# 軌跡の道筋（体の向き。x: 右が +、y: 下が +）。パターンの "path" に名前で書く
+PATHS = {
+    "slash_rd": (-1.0, 1.0),     # 右上 → 左下 の斜めの斬撃
+    "slash_ld": (1.0, 1.0),      # 左上 → 右下 の斜めの斬撃
+    "slash_ru": (-1.0, -1.0),    # 右下 → 左上（斬り上げ）
+    "slash_lu": (1.0, -1.0),     # 左下 → 右上（斬り上げ）
+    "left_to_right": (1.0, 0.0),  # 横の通過（左 → 右）
+    "right_to_left": (-1.0, 0.0),  # 横の通過（右 → 左）
+    "fall": (0.0, 1.0),          # 縦の落下（上 → 下）
+    "rise": (0.0, -1.0),         # 縦の上昇（下 → 上）
+}
+
+
 class Layout:
     def __init__(self, data: dict):
         self.id = data.get("id", "unknown")
@@ -80,11 +93,18 @@ class Layout:
                 return r
         return m.regions[0] if m.regions else ""
 
-    def order(self, motors: list[Motor], path: str, rng=None) -> list[list[Motor]]:
-        """順番付きの動き（線・弧・広がり）の順序を座標から計算。戻り値は「同時に鳴らす組」の列。"""
+    def order(self, motors: list[Motor], path: str, rng=None, vec=None) -> list[list[Motor]]:
+        """順番付きの動き（線・弧・広がり・軌跡）の順序を座標から計算。戻り値は「同時に鳴らす組」の列。
+        座標: x は着ている人の右が +、y は下が +（前面も背面も同じ向き）。
+        vec: 画面上の動きの向き (dx, dy)。画面の右 = 体の右、画面の下 = 体の下 として、その向きに並べる。"""
         if not motors:
             return []
-        if path == "diagonal":  # 右肩 → 左腰 の斜め
+        if vec is None and path in PATHS:
+            vec = PATHS[path]
+        if vec is not None:
+            vx, vy = float(vec[0]), float(vec[1])
+            key = lambda m: m.x * vx + m.y * 2.0 * vy  # noqa: E731  （y は 0〜1、x は -1〜1 なので縦を 2 倍）
+        elif path == "diagonal":  # 右肩 → 左腰 の斜め
             key = lambda m: (-(m.x) + m.y * 1.2)  # noqa: E731
         elif path == "arc":
             cx = sum(m.x for m in motors) / len(motors)

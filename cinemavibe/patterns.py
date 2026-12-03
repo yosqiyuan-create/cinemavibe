@@ -32,6 +32,9 @@ class Choice:
     confidence: float
 
 
+ALIASES = {"dur": "duration"}
+
+
 def _within(v, lo, hi):
     return (lo is None or v >= lo) and (hi is None or v <= hi)
 
@@ -45,15 +48,25 @@ def match(pattern: dict, sc: dict) -> tuple[bool, int]:
         if sc["kind"] not in kinds:
             return False, 0
     n = 0
-    for key, field in (("dur", "duration"), ("level", "level"), ("count", "count"),
-                       ("interval", "interval"), ("low_ratio", "low_ratio"),
-                       ("sharp", "sharp")):
+    # 数値の手がかり: <名前>_min / <名前>_max。音の特徴（dur・level・count・interval・low_ratio・sharp）と
+    # 映像の特徴（flash_level・fire・noise・dir_conf・dir_object・thunder_delay など）を同じ書き方で使える
+    names = sorted({k[:-4] for k in m if k.endswith(("_min", "_max"))})
+    for key in names:
+        field = ALIASES.get(key, key)
         lo, hi = m.get(key + "_min"), m.get(key + "_max")
-        if lo is None and hi is None:
-            continue
-        if not _within(sc.get(field, 0.0), lo, hi):
+        v = sc.get(field, 0.0)
+        if not isinstance(v, (int, float)) or not _within(v, lo, hi):
             return False, 0
         n += 1
+    # 文字の手がかり: visual（映像で分かった出来事）・direction（画面上の動きの向き）・source
+    for key in ("visual", "direction", "source"):
+        if key in m:
+            want = m[key]
+            want = [want] if isinstance(want, str) else want
+            have = sc.get(key)
+            if have is None or (have not in want and "any" not in want):
+                return False, 0
+            n += 1
     if "envelope" in m:
         env = m["envelope"]
         env = [env] if isinstance(env, str) else env
@@ -148,6 +161,12 @@ class Renderer:
         for step in steps:
             at = step.get("at", 0)
             at = sc["duration"] / 2 if at == "half" else float(at)
+            if "at_peak" in step:  # 場面の中の何番目の出来事に合わせるか（雷: 0=光, 1=音）
+                pk = sc.get("peaks") or [sc["start"]]
+                i = int(step["at_peak"])
+                if not -len(pk) <= i < len(pk):
+                    continue
+                at += pk[i] - sc["start"]
             fn = getattr(self, "fx_" + step["effect"], None)
             if fn is None:
                 raise ValueError(f"パターン {pid} に未知の効果 {step['effect']!r} があります")
@@ -273,20 +292,36 @@ class Renderer:
                 self._ev(out, m, t, float(st.get("duration", 0.07)), v, typ, sc, pid)
 
     def fx_sweep(self, out, st, sc, pid, t0, at):
-        groups = self.layout.order(self._motors(st["regions"]), st.get("path", "diagonal"))
+        """軌跡: モーターを道筋の順に時間差で鳴らし、振動が体を移動する感覚を作る。
+        path: 道筋の名前（devices.PATHS）、または "screen"（映像で分かった画面上の向きをそのまま体へ）。
+        travel: 端から端までの秒数（速さ）。step: モーター間の時間差（travel より優先度低）。
+        intensity → intensity_end: 道筋に沿って強さを変える。"""
+        path, vec = st.get("path", "diagonal"), None
+        if path == "screen":
+            vec = sc.get("dir_vec")
+            if not vec:
+                if st.get("path_fallback"):
+                    path = st["path_fallback"]
+                else:
+                    return
+        groups = self.layout.order(self._motors(st["regions"]), path, vec=vec)
         if not groups:
             return
         step = st.get("step", 0.03)
+        if "travel" in st:
+            step = float(st["travel"]) / max(len(groups) - 1, 1)
         if step == "spread_scene":
             step = sc["duration"] / len(groups)
         step = float(step)
         dur = float(st.get("duration", max(step * 1.5, 0.05)))
         starts = [t + (t0 - sc["start"]) for t in self._peak_times(sc)] if st.get("per_peak") else [t0]
         inten = self._intensity(st, sc)
+        inten_end = self._intensity(st, sc, "intensity_end") if "intensity_end" in st else inten
         for s0 in starts:
             for i, g in enumerate(groups):
+                f = i / max(len(groups) - 1, 1)
                 for m in g:
-                    self._ev(out, m, s0 + i * step, dur, inten, event_type(sc, st), sc, pid)
+                    self._ev(out, m, s0 + i * step, dur, inten + (inten_end - inten) * f, event_type(sc, st), sc, pid)
 
     def fx_pulse(self, out, st, sc, pid, t0, at):
         ms = self._motors(st["regions"])
