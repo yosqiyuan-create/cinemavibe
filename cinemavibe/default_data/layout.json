@@ -1,0 +1,1040 @@
+{
+ "format": "cinemavibe-layout",
+ "version": 1,
+ "id": "tactsuit-pro-32+sleeve+feet-v1",
+ "note": "モーター番号と体の位置の対応表。TactSuit Pro は前16・後ろ16の32個。各モーターの sdk.dot（bHaptics Player/SDK の点番号）と ble_slot（BLE直接送信の通信スロット）は実機確認で差し替える前提の初期値です。 sdk.index は公式 SDK（play_dot）の配列番号（ベストは 0〜15 前・16〜31 後ろの想定）、sdk.position / sdk.dot は旧 WebSocket 方式（VestFront/VestBack 各 20 点）での位置です。",
+ "devices": {
+  "vest": {
+   "name": "ベスト（TactSuit Pro）",
+   "sdk_device_type": 0,
+   "motors": [
+    {
+     "index": 0,
+     "side": "front",
+     "row": 0,
+     "col": 0,
+     "x": 1.0,
+     "y": 0.0,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "胸",
+      "胸上部",
+      "右"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 0,
+      "index": 0,
+      "position2": 0
+     },
+     "ble_slot": 31
+    },
+    {
+     "index": 1,
+     "side": "front",
+     "row": 0,
+     "col": 1,
+     "x": 0.333,
+     "y": 0.0,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "胸",
+      "胸上部",
+      "右",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 1,
+      "index": 1,
+      "position2": 0
+     },
+     "ble_slot": 30
+    },
+    {
+     "index": 2,
+     "side": "front",
+     "row": 0,
+     "col": 2,
+     "x": -0.333,
+     "y": 0.0,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "胸",
+      "胸上部",
+      "左",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 2,
+      "index": 2,
+      "position2": 0
+     },
+     "ble_slot": 1
+    },
+    {
+     "index": 3,
+     "side": "front",
+     "row": 0,
+     "col": 3,
+     "x": -1.0,
+     "y": 0.0,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "胸",
+      "胸上部",
+      "左"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 3,
+      "index": 3,
+      "position2": 0
+     },
+     "ble_slot": 0
+    },
+    {
+     "index": 4,
+     "side": "front",
+     "row": 1,
+     "col": 0,
+     "x": 1.0,
+     "y": 0.333,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "胸",
+      "右"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 4,
+      "index": 4,
+      "position2": 0
+     },
+     "ble_slot": 33
+    },
+    {
+     "index": 5,
+     "side": "front",
+     "row": 1,
+     "col": 1,
+     "x": 0.333,
+     "y": 0.333,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "胸",
+      "右",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 5,
+      "index": 5,
+      "position2": 0
+     },
+     "ble_slot": 32
+    },
+    {
+     "index": 6,
+     "side": "front",
+     "row": 1,
+     "col": 2,
+     "x": -0.333,
+     "y": 0.333,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "胸",
+      "左",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 6,
+      "index": 6,
+      "position2": 0
+     },
+     "ble_slot": 3
+    },
+    {
+     "index": 7,
+     "side": "front",
+     "row": 1,
+     "col": 3,
+     "x": -1.0,
+     "y": 0.333,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "胸",
+      "左"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 7,
+      "index": 7,
+      "position2": 0
+     },
+     "ble_slot": 2
+    },
+    {
+     "index": 8,
+     "side": "front",
+     "row": 2,
+     "col": 0,
+     "x": 1.0,
+     "y": 0.667,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "腹",
+      "腹の下部",
+      "右"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 8,
+      "index": 8,
+      "position2": 0
+     },
+     "ble_slot": 35
+    },
+    {
+     "index": 9,
+     "side": "front",
+     "row": 2,
+     "col": 1,
+     "x": 0.333,
+     "y": 0.667,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "腹",
+      "腹の下部",
+      "右",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 9,
+      "index": 9,
+      "position2": 0
+     },
+     "ble_slot": 34
+    },
+    {
+     "index": 10,
+     "side": "front",
+     "row": 2,
+     "col": 2,
+     "x": -0.333,
+     "y": 0.667,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "腹",
+      "腹の下部",
+      "左",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 10,
+      "index": 10,
+      "position2": 0
+     },
+     "ble_slot": 5
+    },
+    {
+     "index": 11,
+     "side": "front",
+     "row": 2,
+     "col": 3,
+     "x": -1.0,
+     "y": 0.667,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "腹",
+      "腹の下部",
+      "左"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 11,
+      "index": 11,
+      "position2": 0
+     },
+     "ble_slot": 4
+    },
+    {
+     "index": 12,
+     "side": "front",
+     "row": 3,
+     "col": 0,
+     "x": 1.0,
+     "y": 1.0,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "腹",
+      "腹の下部",
+      "右"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 12,
+      "index": 12,
+      "position2": 0
+     },
+     "ble_slot": 37
+    },
+    {
+     "index": 13,
+     "side": "front",
+     "row": 3,
+     "col": 1,
+     "x": 0.333,
+     "y": 1.0,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "腹",
+      "腹の下部",
+      "右",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 13,
+      "index": 13,
+      "position2": 0
+     },
+     "ble_slot": 36
+    },
+    {
+     "index": 14,
+     "side": "front",
+     "row": 3,
+     "col": 2,
+     "x": -0.333,
+     "y": 1.0,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "腹",
+      "腹の下部",
+      "左",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 14,
+      "index": 14,
+      "position2": 0
+     },
+     "ble_slot": 7
+    },
+    {
+     "index": 15,
+     "side": "front",
+     "row": 3,
+     "col": 3,
+     "x": -1.0,
+     "y": 1.0,
+     "z": 1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "前",
+      "腹",
+      "腹の下部",
+      "左"
+     ],
+     "sdk": {
+      "position": "VestFront",
+      "dot": 15,
+      "index": 15,
+      "position2": 0
+     },
+     "ble_slot": 6
+    },
+    {
+     "index": 16,
+     "side": "back",
+     "row": 0,
+     "col": 0,
+     "x": -1.0,
+     "y": 0.0,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中上部",
+      "肩",
+      "左"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 0,
+      "index": 16,
+      "position2": 0
+     },
+     "ble_slot": 10
+    },
+    {
+     "index": 17,
+     "side": "back",
+     "row": 0,
+     "col": 1,
+     "x": -0.333,
+     "y": 0.0,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中上部",
+      "肩",
+      "左",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 1,
+      "index": 17,
+      "position2": 0
+     },
+     "ble_slot": 11
+    },
+    {
+     "index": 18,
+     "side": "back",
+     "row": 0,
+     "col": 2,
+     "x": 0.333,
+     "y": 0.0,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中上部",
+      "肩",
+      "右",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 2,
+      "index": 18,
+      "position2": 0
+     },
+     "ble_slot": 20
+    },
+    {
+     "index": 19,
+     "side": "back",
+     "row": 0,
+     "col": 3,
+     "x": 1.0,
+     "y": 0.0,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中上部",
+      "肩",
+      "右"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 3,
+      "index": 19,
+      "position2": 0
+     },
+     "ble_slot": 21
+    },
+    {
+     "index": 20,
+     "side": "back",
+     "row": 1,
+     "col": 0,
+     "x": -1.0,
+     "y": 0.333,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中上部",
+      "左"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 4,
+      "index": 20,
+      "position2": 0
+     },
+     "ble_slot": 12
+    },
+    {
+     "index": 21,
+     "side": "back",
+     "row": 1,
+     "col": 1,
+     "x": -0.333,
+     "y": 0.333,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中上部",
+      "左",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 5,
+      "index": 21,
+      "position2": 0
+     },
+     "ble_slot": 13
+    },
+    {
+     "index": 22,
+     "side": "back",
+     "row": 1,
+     "col": 2,
+     "x": 0.333,
+     "y": 0.333,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中上部",
+      "右",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 6,
+      "index": 22,
+      "position2": 0
+     },
+     "ble_slot": 22
+    },
+    {
+     "index": 23,
+     "side": "back",
+     "row": 1,
+     "col": 3,
+     "x": 1.0,
+     "y": 0.333,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中上部",
+      "右"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 7,
+      "index": 23,
+      "position2": 0
+     },
+     "ble_slot": 23
+    },
+    {
+     "index": 24,
+     "side": "back",
+     "row": 2,
+     "col": 0,
+     "x": -1.0,
+     "y": 0.667,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中下部",
+      "左"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 8,
+      "index": 24,
+      "position2": 0
+     },
+     "ble_slot": 14
+    },
+    {
+     "index": 25,
+     "side": "back",
+     "row": 2,
+     "col": 1,
+     "x": -0.333,
+     "y": 0.667,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中下部",
+      "左",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 9,
+      "index": 25,
+      "position2": 0
+     },
+     "ble_slot": 15
+    },
+    {
+     "index": 26,
+     "side": "back",
+     "row": 2,
+     "col": 2,
+     "x": 0.333,
+     "y": 0.667,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中下部",
+      "右",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 10,
+      "index": 26,
+      "position2": 0
+     },
+     "ble_slot": 24
+    },
+    {
+     "index": 27,
+     "side": "back",
+     "row": 2,
+     "col": 3,
+     "x": 1.0,
+     "y": 0.667,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中下部",
+      "右"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 11,
+      "index": 27,
+      "position2": 0
+     },
+     "ble_slot": 25
+    },
+    {
+     "index": 28,
+     "side": "back",
+     "row": 3,
+     "col": 0,
+     "x": -1.0,
+     "y": 1.0,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中下部",
+      "左"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 12,
+      "index": 28,
+      "position2": 0
+     },
+     "ble_slot": 16
+    },
+    {
+     "index": 29,
+     "side": "back",
+     "row": 3,
+     "col": 1,
+     "x": -0.333,
+     "y": 1.0,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中下部",
+      "左",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 13,
+      "index": 29,
+      "position2": 0
+     },
+     "ble_slot": 17
+    },
+    {
+     "index": 30,
+     "side": "back",
+     "row": 3,
+     "col": 2,
+     "x": 0.333,
+     "y": 1.0,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中下部",
+      "右",
+      "中央"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 14,
+      "index": 30,
+      "position2": 0
+     },
+     "ble_slot": 26
+    },
+    {
+     "index": 31,
+     "side": "back",
+     "row": 3,
+     "col": 3,
+     "x": 1.0,
+     "y": 1.0,
+     "z": -1,
+     "regions": [
+      "全体",
+      "ベスト",
+      "背中",
+      "背中下部",
+      "右"
+     ],
+     "sdk": {
+      "position": "VestBack",
+      "dot": 15,
+      "index": 31,
+      "position2": 0
+     },
+     "ble_slot": 27
+    }
+   ]
+  },
+  "arm_l": {
+   "name": "左腕（TactSleeve）",
+   "sdk_device_type": 1,
+   "motors": [
+    {
+     "index": 0,
+     "name": "左手首側",
+     "x": -1.4,
+     "y": 0.55,
+     "z": 0,
+     "regions": [
+      "左腕",
+      "両腕",
+      "腕",
+      "左",
+      "左手首側"
+     ],
+     "sdk": {
+      "position": "ForearmL",
+      "dot": 0,
+      "index": 0
+     }
+    },
+    {
+     "index": 1,
+     "name": "左前腕中央",
+     "x": -1.4,
+     "y": 0.45,
+     "z": 0,
+     "regions": [
+      "左腕",
+      "両腕",
+      "腕",
+      "左",
+      "左前腕中央"
+     ],
+     "sdk": {
+      "position": "ForearmL",
+      "dot": 1,
+      "index": 1
+     }
+    },
+    {
+     "index": 2,
+     "name": "左ひじ側",
+     "x": -1.4,
+     "y": 0.35,
+     "z": 0,
+     "regions": [
+      "左腕",
+      "両腕",
+      "腕",
+      "左",
+      "左ひじ側"
+     ],
+     "sdk": {
+      "position": "ForearmL",
+      "dot": 2,
+      "index": 2
+     }
+    }
+   ]
+  },
+  "arm_r": {
+   "name": "右腕（TactSleeve）",
+   "sdk_device_type": 2,
+   "motors": [
+    {
+     "index": 0,
+     "name": "右手首側",
+     "x": 1.4,
+     "y": 0.55,
+     "z": 0,
+     "regions": [
+      "右腕",
+      "両腕",
+      "腕",
+      "右",
+      "右手首側"
+     ],
+     "sdk": {
+      "position": "ForearmR",
+      "dot": 0,
+      "index": 0
+     }
+    },
+    {
+     "index": 1,
+     "name": "右前腕中央",
+     "x": 1.4,
+     "y": 0.45,
+     "z": 0,
+     "regions": [
+      "右腕",
+      "両腕",
+      "腕",
+      "右",
+      "右前腕中央"
+     ],
+     "sdk": {
+      "position": "ForearmR",
+      "dot": 1,
+      "index": 1
+     }
+    },
+    {
+     "index": 2,
+     "name": "右ひじ側",
+     "x": 1.4,
+     "y": 0.35,
+     "z": 0,
+     "regions": [
+      "右腕",
+      "両腕",
+      "腕",
+      "右",
+      "右ひじ側"
+     ],
+     "sdk": {
+      "position": "ForearmR",
+      "dot": 2,
+      "index": 2
+     }
+    }
+   ]
+  },
+  "foot_l": {
+   "name": "左足（Tactosy for Feet）",
+   "sdk_device_type": 6,
+   "motors": [
+    {
+     "index": 0,
+     "name": "左つま先",
+     "x": -0.4,
+     "y": 2.0,
+     "z": 0,
+     "regions": [
+      "左足",
+      "両足",
+      "足",
+      "足裏",
+      "左",
+      "左つま先"
+     ],
+     "sdk": {
+      "position": "FootL",
+      "dot": 0,
+      "index": 0
+     }
+    },
+    {
+     "index": 1,
+     "name": "左土踏まず",
+     "x": -0.4,
+     "y": 2.0,
+     "z": 0,
+     "regions": [
+      "左足",
+      "両足",
+      "足",
+      "足裏",
+      "左",
+      "左土踏まず"
+     ],
+     "sdk": {
+      "position": "FootL",
+      "dot": 1,
+      "index": 1
+     }
+    },
+    {
+     "index": 2,
+     "name": "左かかと",
+     "x": -0.4,
+     "y": 2.0,
+     "z": 0,
+     "regions": [
+      "左足",
+      "両足",
+      "足",
+      "足裏",
+      "左",
+      "左かかと"
+     ],
+     "sdk": {
+      "position": "FootL",
+      "dot": 2,
+      "index": 2
+     }
+    }
+   ]
+  },
+  "foot_r": {
+   "name": "右足（Tactosy for Feet）",
+   "sdk_device_type": 7,
+   "motors": [
+    {
+     "index": 0,
+     "name": "右つま先",
+     "x": 0.4,
+     "y": 2.0,
+     "z": 0,
+     "regions": [
+      "右足",
+      "両足",
+      "足",
+      "足裏",
+      "右",
+      "右つま先"
+     ],
+     "sdk": {
+      "position": "FootR",
+      "dot": 0,
+      "index": 0
+     }
+    },
+    {
+     "index": 1,
+     "name": "右土踏まず",
+     "x": 0.4,
+     "y": 2.0,
+     "z": 0,
+     "regions": [
+      "右足",
+      "両足",
+      "足",
+      "足裏",
+      "右",
+      "右土踏まず"
+     ],
+     "sdk": {
+      "position": "FootR",
+      "dot": 1,
+      "index": 1
+     }
+    },
+    {
+     "index": 2,
+     "name": "右かかと",
+     "x": 0.4,
+     "y": 2.0,
+     "z": 0,
+     "regions": [
+      "右足",
+      "両足",
+      "足",
+      "足裏",
+      "右",
+      "右かかと"
+     ],
+     "sdk": {
+      "position": "FootR",
+      "dot": 2,
+      "index": 2
+     }
+    }
+   ]
+  }
+ }
+}

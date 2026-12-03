@@ -1,0 +1,8 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+# bHaptics 公式 SDK の AAR はリポジトリに含めない（scripts/fetch_bhaptics_android_sdk.sh で取得）
+app/libs/

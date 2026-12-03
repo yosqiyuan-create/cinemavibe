@@ -1,0 +1,1866 @@
+{
+ "format": "cinemavibe-patterns",
+ "version": 1,
+ "patterns_version": "2026.12.03-1",
+ "note": "シーンパターン集。本体とは分離したデータ。Muse との相談・鑑賞後の感想で人が直して育てる。",
+ "thresholds": {
+  "burst_gap_s": 0.35,
+  "burst_min_peaks": 4,
+  "peaks_gap_s": 0.7,
+  "low_merge_gap_s": 1.0,
+  "periodic_min_count": 4,
+  "periodic_max_cv": 0.3,
+  "periodic_min_interval_s": 0.25,
+  "periodic_max_interval_s": 3.0,
+  "quiet_min_s": 4.0,
+  "quiet_percentile": 25,
+  "scare_jump_db": 16.0,
+  "scare_min_level": 0.6,
+  "rise_db": 6.0
+ },
+ "fallback": {
+  "low": [
+   {
+    "at": 0,
+    "effect": "hit",
+    "regions": [
+     "背中下部",
+     "腹の下部"
+    ],
+    "intensity": 85,
+    "duration": "scene",
+    "min_duration": 0.15,
+    "max_duration": 0.6
+   }
+  ],
+  "peak": [
+   {
+    "at": 0,
+    "effect": "per_peak",
+    "regions": [
+     "胸"
+    ],
+    "intensity": 90,
+    "duration": 0.07
+   }
+  ],
+  "peaks": [
+   {
+    "at": 0,
+    "effect": "per_peak",
+    "regions": [
+     "胸"
+    ],
+    "intensity": 85,
+    "duration": 0.07
+   }
+  ],
+  "burst": [
+   {
+    "at": 0,
+    "effect": "per_peak",
+    "regions": [
+     "胸"
+    ],
+    "intensity": 85,
+    "duration": 0.07
+   }
+  ],
+  "periodic": [
+   {
+    "at": 0,
+    "effect": "per_peak",
+    "regions": [
+     "背中下部"
+    ],
+    "intensity": 45,
+    "duration": 0.1
+   }
+  ],
+  "sustain": [
+   {
+    "at": 0,
+    "effect": "hit",
+    "regions": [
+     "全体"
+    ],
+    "intensity": "level",
+    "intensity_min": 10,
+    "intensity_max": 35,
+    "duration": "scene",
+    "chunk": 2.0
+   }
+  ],
+  "scare": [
+   {
+    "at": 0,
+    "effect": "hit",
+    "regions": [
+     "全体"
+    ],
+    "intensity": 100,
+    "duration": 0.25
+   }
+  ],
+  "quiet": []
+ },
+ "patterns": [
+  {
+   "id": "explosion_huge",
+   "name": "大爆発（デス・スター級）",
+   "group": "共通",
+   "category": "爆発・衝撃",
+   "priority": 30,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "level_min": 0.9,
+    "dur_min": 0.8
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "全体",
+      "両腕",
+      "両足"
+     ],
+     "intensity": 100,
+     "duration": 0.5
+    },
+    {
+     "at": 0.6,
+     "effect": "echo",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 70,
+     "duration": 0.45,
+     "count": 4,
+     "interval": 0.6,
+     "decay": 0.65
+    }
+   ]
+  },
+  {
+   "id": "explosion_normal",
+   "name": "通常の爆発",
+   "group": "共通",
+   "category": "爆発・衝撃",
+   "priority": 20,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "level_min": 0.45
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "背中下部",
+      "腹の下部"
+     ],
+     "intensity": 90,
+     "duration": 0.35
+    },
+    {
+     "at": 0.18,
+     "effect": "echo",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 45,
+     "duration": 0.35,
+     "count": 2,
+     "interval": 0.35,
+     "decay": 0.6
+    }
+   ]
+  },
+  {
+   "id": "explosion_far",
+   "name": "遠くの爆発",
+   "group": "共通",
+   "category": "爆発・衝撃",
+   "priority": 15,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "level_max": 0.45
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "背中"
+     ],
+     "intensity": 40,
+     "duration": "scene",
+     "min_duration": 0.6
+    }
+   ]
+  },
+  {
+   "id": "rumble",
+   "name": "地鳴り・地震",
+   "group": "共通",
+   "category": "爆発・衝撃",
+   "priority": 12,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.55,
+    "dur_min": 2.0
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "背中"
+     ],
+     "intensity": 40,
+     "depth": 0.3,
+     "period": 1.2,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "scare",
+   "name": "驚かし（急な大音）",
+   "group": "共通",
+   "category": "爆発・衝撃",
+   "priority": 25,
+   "layer": "front",
+   "match": {
+    "kind": "scare"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 100,
+     "duration": 0.25,
+     "scale_by_level": false
+    }
+   ]
+  },
+  {
+   "id": "gun_single",
+   "name": "銃声（単発）",
+   "group": "共通",
+   "category": "銃撃・格闘",
+   "priority": 10,
+   "layer": "front",
+   "match": {
+    "kind": [
+     "peak",
+     "peaks"
+    ],
+    "sharp_min": 0.3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 95,
+     "duration": 0.08,
+     "focus": "point"
+    }
+   ],
+   "note": "単発〜数発の鋭い銃声。胸に1点集中"
+  },
+  {
+   "id": "gun_burst",
+   "name": "銃声（連射・乱射）",
+   "group": "共通",
+   "category": "銃撃・格闘",
+   "priority": 20,
+   "layer": "front",
+   "match": {
+    "kind": "burst"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "scatter",
+     "per_peak": true,
+     "regions": [
+      "全体"
+     ],
+     "motors_min": 2,
+     "motors_max": 6,
+     "intensity_min": 45,
+     "intensity_max": 100,
+     "duration": 0.07
+    }
+   ],
+   "note": "1発ごとに場所も強さもバラバラ。基準はプライベート・ライアンの上陸シーン"
+  },
+  {
+   "id": "punch",
+   "name": "パンチ・打撃",
+   "group": "格闘",
+   "category": "銃撃・格闘",
+   "priority": 12,
+   "layer": "front",
+   "match": {
+    "kind": "peak",
+    "low_ratio_min": 0.25,
+    "sharp_max": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "左",
+      "右"
+     ],
+     "alternate": true,
+     "intensity": 85,
+     "duration": 0.1,
+     "focus": "point"
+    }
+   ]
+  },
+  {
+   "id": "slash",
+   "name": "切られた時",
+   "group": "格闘",
+   "category": "銃撃・格闘",
+   "priority": 11,
+   "layer": "front",
+   "match": {
+    "kind": "peak",
+    "level_min": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "sweep",
+     "regions": [
+      "前"
+     ],
+     "path": "diagonal",
+     "step": 0.03,
+     "intensity": 90,
+     "duration": 0.08
+    }
+   ]
+  },
+  {
+   "id": "stab",
+   "name": "刺された時",
+   "group": "格闘",
+   "category": "銃撃・格闘",
+   "priority": 11,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "dur_min": 0.3,
+    "level_min": 0.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "腹"
+     ],
+     "focus": "point",
+     "intensity": 90,
+     "duration": 0.6
+    },
+    {
+     "at": 0.6,
+     "effect": "crescendo",
+     "regions": [
+      "腹"
+     ],
+     "focus": "point",
+     "from": 60,
+     "to": 10,
+     "duration": 0.5
+    }
+   ]
+  },
+  {
+   "id": "vehicle",
+   "name": "車やバイクの走行",
+   "group": "乗り物",
+   "category": "乗り物・飛行・宇宙",
+   "priority": 8,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.3,
+    "dur_min": 3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 25,
+     "depth": 0.4,
+     "period": 0.9,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "aircraft_approach",
+   "name": "ヘリや飛行機の接近",
+   "group": "乗り物",
+   "category": "乗り物・飛行・宇宙",
+   "priority": 14,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "envelope": [
+     "rise"
+    ],
+    "dur_min": 2
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "全体"
+     ],
+     "from": 10,
+     "to": 70,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "ship_engine",
+   "name": "宇宙船のエンジン音",
+   "group": "SF",
+   "category": "乗り物・飛行・宇宙",
+   "priority": 9,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.4,
+    "level_max": 0.6,
+    "dur_min": 3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "背中"
+     ],
+     "intensity": 12,
+     "depth": 0.3,
+     "period": 2.0,
+     "duration": "scene"
+    }
+   ],
+   "note": "「聞く」より「体で感じる」位の弱さ"
+  },
+  {
+   "id": "boost",
+   "name": "高速移動の加速",
+   "group": "SF",
+   "category": "乗り物・飛行・宇宙",
+   "priority": 15,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "envelope": [
+     "rise"
+    ],
+    "dur_min": 1,
+    "dur_max": 6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "前"
+     ],
+     "from": 10,
+     "to": 50,
+     "duration": "scene"
+    },
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "背中"
+     ],
+     "from": 20,
+     "to": 90,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "warp",
+   "name": "ワープ突入",
+   "group": "SF",
+   "category": "乗り物・飛行・宇宙",
+   "priority": 16,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "level_min": 0.7,
+    "low_ratio_min": 0.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 100,
+     "duration": 0.3
+    },
+    {
+     "at": 0.3,
+     "effect": "crescendo",
+     "regions": [
+      "全体"
+     ],
+     "from": 60,
+     "to": 0,
+     "duration": 0.8
+    }
+   ]
+  },
+  {
+   "id": "cruise",
+   "name": "高速巡航中",
+   "group": "SF",
+   "category": "乗り物・飛行・宇宙",
+   "priority": 7,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "dur_min": 4,
+    "level_min": 0.4
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 20,
+     "depth": 0.25,
+     "period": 0.5,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "sharp_turn",
+   "name": "急旋回",
+   "group": "SF",
+   "category": "乗り物・飛行・宇宙",
+   "priority": 13,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "envelope": [
+     "spike"
+    ],
+    "dur_max": 3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "左"
+     ],
+     "side_by_pan": true,
+     "intensity": 60,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "rain",
+   "name": "雨",
+   "group": "共通",
+   "category": "環境・身体・気配",
+   "priority": 6,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_max": 0.3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "全体"
+     ],
+     "rate": 6,
+     "intensity_min": 8,
+     "intensity_max": 22,
+     "duration": 0.05,
+     "span": "scene"
+    }
+   ]
+  },
+  {
+   "id": "heartbeat",
+   "name": "心臓の鼓動",
+   "group": "共通",
+   "category": "環境・身体・気配",
+   "priority": 12,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.5,
+    "interval_max": 1.3,
+    "low_ratio_min": 0.4,
+    "level_max": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "胸",
+      "左"
+     ],
+     "intensity": 35,
+     "duration": 0.12,
+     "double": 0.18
+    }
+   ]
+  },
+  {
+   "id": "zombie_approach",
+   "name": "ゾンビの接近",
+   "group": "ゾンビ",
+   "category": "環境・身体・気配",
+   "priority": 14,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "envelope": [
+     "rise",
+     "flat"
+    ],
+    "dur_min": 3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "全体"
+     ],
+     "rate": 3,
+     "intensity_min": 10,
+     "intensity_max": 45,
+     "duration": 0.12,
+     "span": "scene",
+     "ramp": true
+    }
+   ]
+  },
+  {
+   "id": "zombie_horde_steps",
+   "name": "ゾンビの群れの足音",
+   "group": "ゾンビ",
+   "category": "環境・身体・気配",
+   "priority": 21,
+   "layer": "front",
+   "match": {
+    "kind": "burst",
+    "level_max": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "scatter",
+     "per_peak": true,
+     "regions": [
+      "両足",
+      "背中下部"
+     ],
+     "motors_min": 1,
+     "motors_max": 3,
+     "intensity_min": 20,
+     "intensity_max": 55,
+     "duration": 0.1
+    }
+   ]
+  },
+  {
+   "id": "zombie_bite",
+   "name": "噛みつき",
+   "group": "ゾンビ",
+   "category": "環境・身体・気配",
+   "priority": 13,
+   "layer": "front",
+   "match": {
+    "kind": "peak",
+    "level_min": 0.6,
+    "low_ratio_min": 0.2
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "肩"
+     ],
+     "focus": "point",
+     "intensity": 100,
+     "duration": 0.25
+    },
+    {
+     "at": 0.25,
+     "effect": "crescendo",
+     "regions": [
+      "背中上部"
+     ],
+     "from": 50,
+     "to": 0,
+     "duration": 0.6
+    }
+   ]
+  },
+  {
+   "id": "kaiju_step",
+   "name": "怪獣の足音",
+   "group": "怪獣",
+   "category": "怪獣（ゴジラ）",
+   "priority": 18,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.8,
+    "interval_max": 3.0,
+    "low_ratio_min": 0.4
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "全体",
+      "両足"
+     ],
+     "intensity": 70,
+     "duration": 0.35,
+     "ramp": true
+    }
+   ]
+  },
+  {
+   "id": "kaiju_roar",
+   "name": "咆哮",
+   "group": "怪獣",
+   "category": "怪獣（ゴジラ）",
+   "priority": 17,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "level_min": 0.7,
+    "dur_min": 1.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 70,
+     "depth": 0.35,
+     "period": 0.6,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "beam_charge",
+   "name": "熱線のチャージ",
+   "group": "怪獣",
+   "category": "怪獣（ゴジラ）",
+   "priority": 18,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "envelope": [
+     "rise"
+    ],
+    "dur_min": 2
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "sweep",
+     "regions": [
+      "背中"
+     ],
+     "path": "up",
+     "step": "spread_scene",
+     "intensity": 30
+    },
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "背中"
+     ],
+     "from": 10,
+     "to": 85,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "beam_fire",
+   "name": "熱線の発射",
+   "group": "怪獣",
+   "category": "怪獣（ゴジラ）",
+   "priority": 19,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "level_min": 0.75,
+    "dur_min": 0.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 100,
+     "duration": 0.4
+    },
+    {
+     "at": 0.4,
+     "effect": "wave",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 65,
+     "depth": 0.3,
+     "period": 0.3,
+     "duration": 2.5
+    }
+   ]
+  },
+  {
+   "id": "kick",
+   "name": "ドラムのキック",
+   "group": "ライブ",
+   "category": "ライブ・コンサート",
+   "priority": 14,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.25,
+    "interval_max": 0.9,
+    "low_ratio_min": 0.4
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "腹の下部"
+     ],
+     "intensity": 55,
+     "duration": 0.09
+    }
+   ]
+  },
+  {
+   "id": "bassline",
+   "name": "ベースライン",
+   "group": "ライブ",
+   "category": "ライブ・コンサート",
+   "priority": 9,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.45,
+    "dur_min": 4
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "背中"
+     ],
+     "intensity": 30,
+     "depth": 0.4,
+     "period": 0.8,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "cheer",
+   "name": "観客の歓声",
+   "group": "ライブ",
+   "category": "ライブ・コンサート",
+   "priority": 10,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_max": 0.25,
+    "level_min": 0.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "全体"
+     ],
+     "rate": 8,
+     "intensity_min": 8,
+     "intensity_max": 25,
+     "duration": 0.06,
+     "span": "scene"
+    }
+   ]
+  },
+  {
+   "id": "clap",
+   "name": "拍手・手拍子",
+   "group": "ライブ",
+   "category": "ライブ・コンサート",
+   "priority": 13,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.3,
+    "interval_max": 0.8,
+    "low_ratio_max": 0.3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 18,
+     "duration": 0.05
+    }
+   ]
+  },
+  {
+   "id": "ballad",
+   "name": "静かなバラード",
+   "group": "ライブ",
+   "category": "ライブ・コンサート",
+   "priority": 7,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "level_max": 0.45,
+    "dur_min": 6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "全体"
+     ],
+     "from": 6,
+     "to": 18,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "saber_ignite",
+   "name": "セーバー点火",
+   "group": "ライトセーバー",
+   "category": "ライトセーバー",
+   "priority": 15,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "envelope": [
+     "spike",
+     "rise"
+    ],
+    "dur_max": 2.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "sweep",
+     "regions": [
+      "前"
+     ],
+     "path": "spread",
+     "step": 0.03,
+     "intensity": 80,
+     "duration": 0.1
+    },
+    {
+     "at": 0.4,
+     "effect": "hit",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 8,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "saber_hum",
+   "name": "セーバーのハム音",
+   "group": "ライトセーバー",
+   "category": "ライトセーバー",
+   "priority": 8,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.3,
+    "level_max": 0.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 8,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "saber_swing",
+   "name": "セーバーを振る",
+   "group": "ライトセーバー",
+   "category": "ライトセーバー",
+   "priority": 12,
+   "layer": "front",
+   "match": {
+    "kind": "peaks",
+    "interval_max": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "sweep",
+     "per_peak": true,
+     "regions": [
+      "前"
+     ],
+     "path": "arc",
+     "step": 0.025,
+     "intensity": 60,
+     "duration": 0.07
+    }
+   ]
+  },
+  {
+   "id": "saber_clash",
+   "name": "刃同士の衝突",
+   "group": "ライトセーバー",
+   "category": "ライトセーバー",
+   "priority": 14,
+   "layer": "front",
+   "match": {
+    "kind": "peak",
+    "level_min": 0.55
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 95,
+     "duration": 0.08
+    },
+    {
+     "at": 0.05,
+     "effect": "scatter",
+     "count": 6,
+     "interval": 0.04,
+     "regions": [
+      "胸",
+      "腹"
+     ],
+     "motors_min": 1,
+     "motors_max": 2,
+     "intensity_min": 25,
+     "intensity_max": 60,
+     "duration": 0.04
+    }
+   ]
+  },
+  {
+   "id": "saber_cut",
+   "name": "切断",
+   "group": "ライトセーバー",
+   "category": "ライトセーバー",
+   "priority": 13,
+   "layer": "front",
+   "match": {
+    "kind": "low",
+    "dur_max": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "sweep",
+     "regions": [
+      "前"
+     ],
+     "path": "diagonal",
+     "step": 0.025,
+     "intensity": 95,
+     "duration": 0.07
+    }
+   ]
+  },
+  {
+   "id": "horror_presence",
+   "name": "背後の気配",
+   "group": "ホラー",
+   "category": "ホラー",
+   "priority": 10,
+   "layer": "base",
+   "match": {
+    "kind": "quiet",
+    "dur_min": 4
+   },
+   "steps": [
+    {
+     "at": 1.0,
+     "effect": "flicker",
+     "regions": [
+      "背中"
+     ],
+     "rate": 0.7,
+     "intensity_min": 4,
+     "intensity_max": 12,
+     "duration": 0.18,
+     "span": "scene",
+     "leave_silence": 2.0
+    }
+   ],
+   "note": "静かな場面でも背中がごく弱く不規則に震える。驚かし直前は必ず無振動の時間を残す"
+  },
+  {
+   "id": "horror_scare",
+   "name": "急な大音量（驚かし）",
+   "group": "ホラー",
+   "category": "ホラー",
+   "priority": 30,
+   "layer": "front",
+   "match": {
+    "kind": "scare"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 100,
+     "duration": 0.3,
+     "scale_by_level": false
+    },
+    {
+     "at": 0.05,
+     "effect": "hit",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 60,
+     "duration": 0.2,
+     "scale_by_level": false
+    }
+   ]
+  },
+  {
+   "id": "br_rain",
+   "name": "雨（下地・ブレードランナー）",
+   "group": "ブレードランナー",
+   "category": "ブレードランナー",
+   "priority": 9,
+   "layer": "base",
+   "match": {
+    "kind": "sustain"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "全体"
+     ],
+     "rate": 4,
+     "intensity_min": 5,
+     "intensity_max": 14,
+     "duration": 0.05,
+     "span": "scene"
+    }
+   ]
+  },
+  {
+   "id": "br_spinner",
+   "name": "スピナーの飛行",
+   "group": "ブレードランナー",
+   "category": "ブレードランナー",
+   "priority": 12,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.35,
+    "dur_min": 3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 18,
+     "depth": 0.45,
+     "period": 1.6,
+     "duration": "scene"
+    },
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "背中"
+     ],
+     "from": 0,
+     "to": 25,
+     "duration": "scene",
+     "only_if_envelope": "rise"
+    }
+   ]
+  },
+  {
+   "id": "br_roy",
+   "name": "ロイの最期（鼓動が遅くなり止まる）",
+   "group": "ブレードランナー",
+   "category": "ブレードランナー",
+   "priority": 13,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "low_ratio_min": 0.3,
+    "level_max": 0.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "pulse",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 30,
+     "duration": 0.12,
+     "period": 0.6,
+     "period_end": 1.6,
+     "count": 10,
+     "fade_to": 5
+    }
+   ]
+  },
+  {
+   "id": "jp_trex_steps",
+   "name": "T-レックスの足音（水面が揺れる）",
+   "group": "ジュラシック・パーク",
+   "category": "ジュラシック・パーク",
+   "priority": 20,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.9,
+    "interval_max": 3.0,
+    "low_ratio_min": 0.45
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "両足",
+      "背中下部",
+      "腹の下部"
+     ],
+     "intensity": 60,
+     "duration": 0.3,
+     "ramp": true
+    }
+   ],
+   "note": "一歩ごとに足裏→腹の下部へ重く。近づくほど強く"
+  },
+  {
+   "id": "jp_trex_roar",
+   "name": "T-レックスの咆哮",
+   "group": "ジュラシック・パーク",
+   "category": "ジュラシック・パーク",
+   "priority": 19,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "level_min": 0.7,
+    "dur_min": 1.2
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 90,
+     "duration": 0.25
+    },
+    {
+     "at": 0.2,
+     "effect": "wave",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 75,
+     "depth": 0.35,
+     "period": 0.45,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "jp_chase",
+   "name": "恐竜の追跡（ジープ）",
+   "group": "ジュラシック・パーク",
+   "category": "ジュラシック・パーク",
+   "priority": 12,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.35,
+    "dur_min": 4,
+    "level_min": 0.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "全体"
+     ],
+     "intensity": 30,
+     "depth": 0.5,
+     "period": 0.7,
+     "duration": "scene"
+    },
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "背中下部",
+      "両足"
+     ],
+     "rate": 2,
+     "intensity_min": 30,
+     "intensity_max": 60,
+     "duration": 0.15,
+     "span": "scene"
+    }
+   ]
+  },
+  {
+   "id": "jp_raptor",
+   "name": "ラプトルの気配（爪の音）",
+   "group": "ジュラシック・パーク",
+   "category": "ジュラシック・パーク",
+   "priority": 11,
+   "layer": "front",
+   "match": {
+    "kind": "peaks",
+    "level_max": 0.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "背中上部"
+     ],
+     "focus": "point",
+     "intensity": 25,
+     "duration": 0.05
+    }
+   ]
+  },
+  {
+   "id": "ex_silence",
+   "name": "静寂（何も起きない時間）",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 20,
+   "layer": "base",
+   "match": {
+    "kind": "quiet",
+    "dur_min": 3
+   },
+   "steps": [],
+   "note": "あえて振動ゼロ。後の驚かしとの落差を最大にする"
+  },
+  {
+   "id": "ex_bed",
+   "name": "ベッドが激しく揺れる",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 18,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "level_min": 0.55,
+    "low_ratio_min": 0.3,
+    "dur_min": 1.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "scatter",
+     "count": "scene",
+     "interval": 0.09,
+     "regions": [
+      "背中",
+      "両足"
+     ],
+     "motors_min": 4,
+     "motors_max": 10,
+     "intensity_min": 50,
+     "intensity_max": 100,
+     "duration": 0.09
+    }
+   ]
+  },
+  {
+   "id": "ex_growl",
+   "name": "悪魔の低い唸り",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 15,
+   "layer": "front",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_min": 0.5,
+    "level_max": 0.6,
+    "dur_min": 1.5
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "wave",
+     "regions": [
+      "背中"
+     ],
+     "intensity": 22,
+     "depth": 0.6,
+     "period": 0.35,
+     "duration": "scene"
+    }
+   ]
+  },
+  {
+   "id": "ex_shock",
+   "name": "突然の叫び・衝撃",
+   "group": "エクソシスト",
+   "category": "エクソシスト",
+   "priority": 31,
+   "layer": "front",
+   "match": {
+    "kind": "scare"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "胸"
+     ],
+     "intensity": 100,
+     "duration": 0.35,
+     "scale_by_level": false
+    },
+    {
+     "at": 0.0,
+     "effect": "hit",
+     "regions": [
+      "両腕"
+     ],
+     "intensity": 80,
+     "duration": 0.2,
+     "scale_by_level": false
+    }
+   ]
+  },
+  {
+   "id": "knock",
+   "name": "ノック",
+   "group": "共通",
+   "category": "環境・身体・気配",
+   "priority": 12,
+   "layer": "front",
+   "match": {
+    "kind": "peaks",
+    "count_min": 2,
+    "count_max": 5,
+    "interval_min": 0.15,
+    "interval_max": 0.6,
+    "level_max": 0.75,
+    "sharp_max": 0.3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "背中上部"
+     ],
+     "focus": "point",
+     "intensity": 55,
+     "duration": 0.07
+    }
+   ],
+   "note": "コン、コン。背中の一点を叩かれる感覚"
+  },
+  {
+   "id": "slow_steps",
+   "name": "ゆっくり近づく足音",
+   "group": "共通",
+   "category": "環境・身体・気配",
+   "priority": 11,
+   "layer": "front",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.5,
+    "interval_max": 1.4,
+    "level_max": 0.7
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "左足",
+      "右足"
+     ],
+     "alternate": true,
+     "intensity": 40,
+     "duration": 0.12,
+     "ramp": true,
+     "fallback_regions": [
+      "背中下部"
+     ]
+    }
+   ],
+   "note": "左右交互に足裏。足デバイスが無い時は背中下部で代用"
+  },
+  {
+   "id": "arm_saber_block",
+   "name": "セーバーを腕で受ける",
+   "group": "腕",
+   "category": "腕",
+   "priority": 15,
+   "layer": "front",
+   "match": {
+    "kind": "peak",
+    "level_min": 0.55
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "両腕"
+     ],
+     "intensity": 95,
+     "duration": 0.1
+    },
+    {
+     "at": 0.06,
+     "effect": "scatter",
+     "count": 4,
+     "interval": 0.04,
+     "regions": [
+      "両腕"
+     ],
+     "motors_min": 1,
+     "motors_max": 2,
+     "intensity_min": 30,
+     "intensity_max": 60,
+     "duration": 0.04
+    }
+   ]
+  },
+  {
+   "id": "arm_recoil",
+   "name": "銃の反動",
+   "group": "腕",
+   "category": "腕",
+   "priority": 9,
+   "layer": "base",
+   "match": {
+    "kind": "peak"
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "sweep",
+     "per_peak": true,
+     "regions": [
+      "右腕"
+     ],
+     "path": "up",
+     "step": 0.02,
+     "intensity": 85,
+     "duration": 0.06
+    }
+   ],
+   "note": "手首→ひじへ一瞬で走る。ベストの銃声パターンに重ねる"
+  },
+  {
+   "id": "arm_block",
+   "name": "ブロック（攻撃を腕で防ぐ）",
+   "group": "腕",
+   "category": "腕",
+   "priority": 9,
+   "layer": "base",
+   "match": {
+    "kind": "low",
+    "dur_max": 0.5,
+    "level_min": 0.4
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "両腕"
+     ],
+     "intensity": 90,
+     "duration": 0.15
+    }
+   ]
+  },
+  {
+   "id": "arm_rain",
+   "name": "雨（腕）",
+   "group": "腕",
+   "category": "腕",
+   "priority": 5,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "low_ratio_max": 0.3
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "flicker",
+     "regions": [
+      "両腕"
+     ],
+     "rate": 3,
+     "intensity_min": 8,
+     "intensity_max": 20,
+     "duration": 0.05,
+     "span": "scene"
+    }
+   ]
+  },
+  {
+   "id": "arm_blast",
+   "name": "爆風（腕）",
+   "group": "腕",
+   "category": "腕",
+   "priority": 9,
+   "layer": "base",
+   "match": {
+    "kind": "low",
+    "level_min": 0.6
+   },
+   "steps": [
+    {
+     "at": 0.05,
+     "effect": "sweep",
+     "regions": [
+      "両腕"
+     ],
+     "path": "up",
+     "step": 0.04,
+     "intensity": 80,
+     "duration": 0.2
+    }
+   ]
+  },
+  {
+   "id": "foot_steps",
+   "name": "足音を足裏で受ける",
+   "group": "足",
+   "category": "足",
+   "priority": 8,
+   "layer": "base",
+   "match": {
+    "kind": "periodic",
+    "interval_min": 0.35,
+    "interval_max": 1.2
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "per_peak",
+     "regions": [
+      "左足",
+      "右足"
+     ],
+     "alternate": true,
+     "intensity": 45,
+     "duration": 0.1
+    }
+   ]
+  },
+  {
+   "id": "foot_floor_shock",
+   "name": "爆発の床衝撃",
+   "group": "足",
+   "category": "足",
+   "priority": 9,
+   "layer": "base",
+   "match": {
+    "kind": "low",
+    "level_min": 0.45
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "hit",
+     "regions": [
+      "両足"
+     ],
+     "intensity": 95,
+     "duration": 0.3
+    },
+    {
+     "at": 0.3,
+     "effect": "crescendo",
+     "regions": [
+      "両足"
+     ],
+     "from": 50,
+     "to": 0,
+     "duration": 0.6
+    }
+   ],
+   "note": "床から先に来る。ベストより一瞬早く感じる"
+  },
+  {
+   "id": "foot_approach",
+   "name": "足元からの接近",
+   "group": "足",
+   "category": "足",
+   "priority": 9,
+   "layer": "base",
+   "match": {
+    "kind": "sustain",
+    "envelope": [
+     "rise"
+    ],
+    "dur_min": 2
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "crescendo",
+     "regions": [
+      "両足"
+     ],
+     "from": 10,
+     "to": 60,
+     "duration": "scene"
+    },
+    {
+     "at": "half",
+     "effect": "crescendo",
+     "regions": [
+      "背中下部"
+     ],
+     "from": 5,
+     "to": 40,
+     "duration": "rest"
+    }
+   ]
+  },
+  {
+   "id": "foot_puddle",
+   "name": "水たまり",
+   "group": "足",
+   "category": "足",
+   "priority": 8,
+   "layer": "base",
+   "match": {
+    "kind": "peak",
+    "low_ratio_max": 0.3,
+    "level_max": 0.6
+   },
+   "steps": [
+    {
+     "at": 0,
+     "effect": "scatter",
+     "per_peak": true,
+     "regions": [
+      "両足"
+     ],
+     "motors_min": 2,
+     "motors_max": 4,
+     "intensity_min": 20,
+     "intensity_max": 50,
+     "duration": 0.08
+    }
+   ]
+  }
+ ]
+}

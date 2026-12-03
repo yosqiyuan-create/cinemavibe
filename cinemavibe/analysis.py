@@ -1,12 +1,7 @@
-"""映画の音声を解析して振動台本を自動生成する。
+"""映画の音声を解析して「音の粒」（低音の塊・鋭いピーク・長く続く音・静寂・驚かし）を見つける。
 
-音を3種類に分けます。
-- low     : 低音の塊（爆発・地鳴り）  → 背中と腹の下部へ、強く短く
-- peak    : 鋭い一瞬のピーク（銃声・打撃）→ 胸まわりへ、鋭く一瞬
-- sustain : 長く続く音（雨・環境音）     → 全体へ、弱く長く
-
-台本には「基準値」の強さを書き込みます。効きの調整は再生時のスライダーで行うので、
-スライダーを動かしても台本を作り直す必要はありません。
+音の種類分けは音響特徴（低音の量・ピークの鋭さ・持続時間・音量の変化）からの推定です。
+場面の意味を理解するものではないので、誤判定は起こる前提です（相談と鑑賞後の修正で補います）。
 """
 from __future__ import annotations
 
@@ -15,9 +10,6 @@ from typing import Callable, Optional
 
 import numpy as np
 
-from . import layout
-from .ffmpeg_util import iter_audio, probe_duration
-from .script_format import Event, Script
 
 SR = 8000            # 解析用サンプリング周波数（低音とアタック検出には十分）
 HOP = 160            # 20ms ごとに1コマ
@@ -38,9 +30,12 @@ PARAMS = {
     "peak_percentile": 90,
     "peak_s": 0.07,
     "sustain_min_s": 2.0,
-    "sustain_chunk_s": 2.0,
     "sustain_max_std_db": 4.0,
     "silence_dbfs": -55.0,
+    "quiet_percentile": 25,
+    "quiet_min_s": 4.0,
+    "scare_jump_db": 16.0,
+    "scare_min_level": 0.6,
 }
 
 ProgressFn = Callable[[float, str], None]
@@ -131,70 +126,83 @@ def _centered_mean_std(x: np.ndarray, n: int):
     return mean, np.sqrt(var)
 
 
-def detect_events(low_db: np.ndarray, rms_db: np.ndarray, hf_db: np.ndarray, p: dict = PARAMS) -> list[Event]:
-    events: list[Event] = []
+def _norm_level(db: np.ndarray, audible: np.ndarray):
+    if not audible.any():
+        return np.zeros_like(db), (0.0, 1.0)
+    lo = float(np.percentile(db[audible], 10))
+    hi = float(np.percentile(db[audible], 99.5))
+    return np.clip((db - lo) / max(hi - lo, 1e-6), 0, 1), (lo, hi)
+
+
+def detect_atoms(low_db: np.ndarray, rms_db: np.ndarray, hf_db: np.ndarray, p: dict | None = None) -> dict:
+    """特徴量 → 音の粒。時刻は秒。level は映画全体の中での相対的な大きさ 0〜1。"""
+    p = dict(PARAMS, **(p or {}))
     n = len(rms_db)
+    out = {"low": [], "peak": [], "sustain": [], "quiet": [], "scare": [], "fps": FPS, "frames": n}
     if n == 0:
-        return events
+        return out
     sec = lambda k: k / FPS  # noqa: E731
     audible = rms_db > p["silence_dbfs"]
+    level, _ = _norm_level(_db(np.convolve(10 ** (rms_db / 10), np.ones(5) / 5, mode="same")), audible)
+    rms_w = _db(np.convolve(10 ** (rms_db / 10), np.ones(7) / 7, mode="same"))
+    dominance = low_db - rms_w
+    low_ratio = np.clip((dominance + 20.0) / 20.0, 0, 1)  # 低音の割合 0〜1（-20dB→0, 0dB→1）
+    out["level_curve"] = [round(float(x), 3) for x in level[:: int(FPS)]]  # 1秒ごと（シーン判定の補助）
 
-    # ---- 低音の塊（爆発・地鳴り） ----
+    # ---- 低音の塊 ----
     low_thr = np.percentile(low_db[audible], p["low_percentile"]) if audible.any() else np.inf
-    low_base = _trailing_mean(low_db, int(FPS))  # 直前1秒
+    low_base = _trailing_mean(low_db, int(FPS))
     max_len = int(p["low_max_s"] * FPS)
     min_len = int(p["low_min_s"] * FPS)
-    # 低音側は 128ms 窓なので、全体音量も同じ幅でならしてから比べる
-    rms_w = _db(np.convolve(10 ** (rms_db / 10), np.ones(7) / 7, mode="same"))
-    dominance = low_db - rms_w  # 全体の音に占める低音の割合（銃声・雨の立ち上がりと区別する）
-    low_onsets = []
     k = 0
     while k < n:
         if (audible[k] and low_db[k] >= low_thr and low_db[k] - low_base[k] >= p["low_rise_db"]
                 and dominance[k:k + 5].mean() >= p["low_dominance_db"]):
-            # 立ち上がり直後 0.1 秒の最大値を塊の強さとする
             pk = low_db[k:k + 5].max()
             end = k + 1
-            while end < n and end - k < max_len and low_db[end] >= pk - 8.0:
+            while end < n and end - k < max_len * 4 and low_db[end] >= pk - 8.0:
                 end += 1
             length = max(end - k, min_len)
-            low_onsets.append(k)
-            base = int(np.clip(55 + 4.0 * (pk - low_thr), 55, 100))
-            for m in layout.ZONE_LOW:
-                events.append(Event(m, sec(k), sec(length), int(round(base * layout.LOW_WEIGHT[m])), "low"))
+            out["low"].append({"t": sec(k), "dur": sec(length), "level": float(level[k:k + length].max()),
+                               "low_ratio": float(low_ratio[k:k + length].mean()),
+                               "strength": float(np.clip((pk - low_thr) / 12.0, 0, 1))})
             k += length + int(0.1 * FPS)
             continue
         k += 1
+    low_on = np.zeros(n, dtype=bool)
+    for a in out["low"]:
+        o = int(a["t"] * FPS)
+        low_on[max(0, o - 5):o + 10] = True
 
-    # ---- 鋭い一瞬のピーク（銃声・打撃） ----
+    # ---- 鋭いピーク ----
     hf_thr = np.percentile(hf_db[audible], p["peak_percentile"]) if audible.any() else np.inf
-    hf_base = _trailing_mean(hf_db, 10)  # 直前0.2秒
-    jump = hf_db - hf_base
-    refractory = int(0.08 * FPS)
-    near_low = np.zeros(n, dtype=bool)  # 爆発の立ち上がりの「バリッ」は胸に回さない
-    for o in low_onsets:
-        near_low[max(0, o - 5):o + 10] = True
+    jump = hf_db - _trailing_mean(hf_db, 10)
+    refractory = int(0.06 * FPS)
     k = 1
     while k < n:
-        if audible[k] and not near_low[k] and hf_db[k] >= hf_thr and jump[k] >= p["peak_jump_db"]:
+        if audible[k] and not low_on[k] and hf_db[k] >= hf_thr and jump[k] >= p["peak_jump_db"]:
             j = k + int(np.argmax(hf_db[k:k + 3]))
-            base = int(np.clip(60 + 3.0 * (jump[k] - p["peak_jump_db"]) + 2.0 * (hf_db[j] - hf_thr), 60, 100))
-            for m in layout.ZONE_PEAK:
-                events.append(Event(m, sec(j), p["peak_s"], base, "peak"))
+            out["peak"].append({"t": sec(j), "level": float(level[j]), "low_ratio": float(low_ratio[j]),
+                                "sharp": float(np.clip((jump[k] - p["peak_jump_db"]) / 15.0, 0, 1))})
             k = j + refractory
             continue
         k += 1
 
-    # ---- 長く続く音（雨・環境音） ----
+    # ---- 驚かし（急な大音量） ----
+    base2 = _trailing_mean(rms_db, int(2 * FPS))
+    k = int(FPS)
+    while k < n:
+        if level[k] >= p["scare_min_level"] and rms_db[k] - base2[k] >= p["scare_jump_db"]:
+            out["scare"].append({"t": sec(k), "level": float(level[k]), "jump": float(rms_db[k] - base2[k])})
+            k += int(2 * FPS)
+            continue
+        k += 1
+
+    # ---- 長く続く音 ----
     smooth, std = _centered_mean_std(rms_db, int(2 * FPS))
-    if audible.any():
-        lvl_lo = np.percentile(rms_db[audible], 40)
-        lvl_hi = np.percentile(rms_db[audible], 95)
-    else:
-        lvl_lo, lvl_hi = 0.0, 1.0
+    lvl_lo = np.percentile(rms_db[audible], 40) if audible.any() else 0.0
     cond = audible & (smooth >= lvl_lo) & (std <= p["sustain_max_std_db"])
     min_run = int(p["sustain_min_s"] * FPS)
-    chunk = int(p["sustain_chunk_s"] * FPS)
     k = 0
     while k < n:
         if not cond[k]:
@@ -204,37 +212,36 @@ def detect_events(low_db: np.ndarray, rms_db: np.ndarray, hf_db: np.ndarray, p: 
         while e < n and cond[e]:
             e += 1
         if e - k >= min_run:
-            s = k
-            while s < e:
-                t = min(s + chunk, e)
-                if e - t < chunk // 2:  # 端数は最後のかたまりに含める
-                    t = e
-                lvl = float(np.mean(smooth[s:t]))
-                norm = np.clip((lvl - lvl_lo) / max(lvl_hi - lvl_lo, 1e-6), 0, 1)
-                base = int(round(10 + 25 * norm))
-                for m in layout.ZONE_SUSTAIN:
-                    events.append(Event(m, sec(s), sec(t - s), base, "sustain"))
-                s = t
+            seg = smooth[k:e]
+            q = max(1, len(seg) // 4)
+            rise = float(seg[-q:].mean() - seg[:q].mean())
+            out["sustain"].append({"start": sec(k), "end": sec(e), "level": float(level[k:e].mean()),
+                                   "low_ratio": float(low_ratio[k:e].mean()), "rise_db": rise,
+                                   "std_db": float(std[k:e].mean())})
         k = e
-    events.sort(key=lambda ev: (ev.start, ev.motor))
-    return events
+
+    # ---- 静寂（ホラーの「気配」や「無振動の間」に使う） ----
+    q_thr = np.percentile(rms_db[audible], p["quiet_percentile"]) if audible.any() else -200
+    quiet = (rms_db <= q_thr) | ~audible
+    quiet_s = np.convolve(quiet.astype(float), np.ones(int(FPS)) / FPS, mode="same") > 0.8
+    min_q = int(p["quiet_min_s"] * FPS)
+    k = 0
+    while k < n:
+        if not quiet_s[k]:
+            k += 1
+            continue
+        e = k
+        while e < n and quiet_s[e]:
+            e += 1
+        if e - k >= min_q:
+            out["quiet"].append({"start": sec(k), "end": sec(e)})
+        k = e
+    return out
 
 
-def analyze_file(path: str, progress: Optional[ProgressFn] = None,
-                 should_cancel: Optional[Callable[[], bool]] = None) -> Script:
-    if progress:
-        progress(0.0, "ffmpeg で音声を取り出しています")
-    duration = probe_duration(path)
-    total = int(duration * SR)
-    low, rms, hf = compute_features(iter_audio(path, SR), total, progress, should_cancel)
-    if progress:
-        progress(0.96, "音を3種類に振り分け中")
-    events = detect_events(low, rms, hf)
-    if progress:
-        progress(1.0, "完了")
-    return Script(
-        events=events,
-        source_file=os.path.basename(path),
-        duration=duration or len(rms) / FPS,
-        analysis=dict(PARAMS),
-    )
+def analyze_audio(chunks, total_samples: int = 0, progress: Optional[ProgressFn] = None,
+                  should_cancel: Optional[Callable[[], bool]] = None, params: dict | None = None) -> dict:
+    low, rms, hf = compute_features(chunks, total_samples, progress, should_cancel)
+    atoms = detect_atoms(low, rms, hf, params)
+    atoms["duration"] = len(rms) / FPS
+    return atoms

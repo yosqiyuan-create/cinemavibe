@@ -1,0 +1,187 @@
+{
+ "format": "cinemavibe-presets",
+ "version": 1,
+ "presets": [
+  {
+   "id": "general",
+   "name": "汎用",
+   "gains": {
+    "low": 1.0,
+    "peak": 1.0,
+    "master": 1.0
+   },
+   "groups": [
+    "共通",
+    "格闘",
+    "乗り物",
+    "腕",
+    "足"
+   ],
+   "rules": {}
+  },
+  {
+   "id": "sf",
+   "name": "SF",
+   "gains": {
+    "low": 1.1,
+    "peak": 0.9,
+    "master": 1.0
+   },
+   "groups": [
+    "共通",
+    "乗り物",
+    "SF",
+    "ライトセーバー",
+    "腕",
+    "足"
+   ],
+   "rules": {}
+  },
+  {
+   "id": "war",
+   "name": "戦争映画",
+   "gains": {
+    "low": 1.15,
+    "peak": 1.1,
+    "master": 1.0
+   },
+   "groups": [
+    "共通",
+    "格闘",
+    "乗り物",
+    "腕",
+    "足"
+   ],
+   "rules": {
+    "thresholds": {
+     "burst_min_peaks": 3
+    }
+   }
+  },
+  {
+   "id": "zombie",
+   "name": "ゾンビ",
+   "gains": {
+    "low": 1.0,
+    "peak": 1.0,
+    "master": 1.0
+   },
+   "groups": [
+    "共通",
+    "格闘",
+    "ゾンビ",
+    "ホラー",
+    "腕",
+    "足"
+   ],
+   "rules": {
+    "horror": true
+   }
+  },
+  {
+   "id": "horror",
+   "name": "ホラー",
+   "gains": {
+    "low": 0.9,
+    "peak": 1.2,
+    "master": 1.0
+   },
+   "groups": [
+    "共通",
+    "ホラー",
+    "足"
+   ],
+   "rules": {
+    "horror": true
+   },
+   "note": "静かな場面でも背中がごく弱く不規則に震えて背後の気配を出し、急な大音量（驚かし）は胸にドンッと強く。怖い場面ほど振動ゼロの時間を残す"
+  },
+  {
+   "id": "kaiju",
+   "name": "怪獣",
+   "gains": {
+    "low": 1.2,
+    "peak": 0.9,
+    "master": 1.0
+   },
+   "groups": [
+    "共通",
+    "怪獣",
+    "乗り物",
+    "足"
+   ],
+   "rules": {}
+  },
+  {
+   "id": "live",
+   "name": "ライブ・コンサート",
+   "gains": {
+    "low": 1.0,
+    "peak": 0.8,
+    "master": 0.9
+   },
+   "groups": [
+    "ライブ"
+   ],
+   "rules": {}
+  },
+  {
+   "id": "blade_runner",
+   "name": "ブレードランナー（控えめ）",
+   "gains": {
+    "low": 0.8,
+    "peak": 0.8,
+    "master": 0.7
+   },
+   "groups": [
+    "共通",
+    "SF",
+    "乗り物",
+    "ブレードランナー"
+   ],
+   "rules": {}
+  },
+  {
+   "id": "jurassic_park",
+   "name": "ジュラシック・パーク",
+   "gains": {
+    "low": 1.15,
+    "peak": 1.0,
+    "master": 1.0
+   },
+   "groups": [
+    "共通",
+    "格闘",
+    "乗り物",
+    "ジュラシック・パーク",
+    "腕",
+    "足"
+   ],
+   "rules": {}
+  },
+  {
+   "id": "exorcist",
+   "name": "エクソシスト",
+   "gains": {
+    "low": 1.0,
+    "peak": 1.2,
+    "master": 1.0
+   },
+   "groups": [
+    "共通",
+    "ホラー",
+    "エクソシスト",
+    "足"
+   ],
+   "rules": {
+    "horror": true
+   }
+  }
+ ],
+ "horror_rules": {
+  "silence_before_scare_s": 1.5,
+  "silence_after_scare_s": 0.0,
+  "sustain_scale": 0.35,
+  "note": "ホラー全体の原則: 怖い場面ほど振動ゼロの時間を残し、驚かしとの落差を大きくする"
+ }
+}

@@ -1,0 +1,27 @@
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path, monkeypatch):
+    """テストごとに空のデータフォルダを使う（利用者の本物のデータには触らない）。"""
+    d = tmp_path / "data"
+    monkeypatch.setenv("CINEMAVIBE_DATA", str(d))
+    from cinemavibe import datastore
+
+    datastore.ensure_data_dir()
+    return d
+
+
+@pytest.fixture(scope="session")
+def sample(tmp_path_factory):
+    from make_sample import main
+
+    out = str(tmp_path_factory.mktemp("m") / "sample.mp4")
+    main(out)
+    return out

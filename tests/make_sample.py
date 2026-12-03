@@ -45,7 +45,7 @@ def make_audio(seed=0) -> np.ndarray:
 
 
 def main(out):
-    from cinemavibe.ffmpeg_util import find_ffmpeg
+    from cinemavibe.media.ffmpeg_util import find_ffmpeg
 
     ff = find_ffmpeg()
     audio = (make_audio() * 32767).astype("<i2")

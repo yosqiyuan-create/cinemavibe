@@ -12,3 +12,11 @@ sample_action.mp4
 .env
 *.token
 secrets*
+# 利用者のデータフォルダ（相談記録・設定 settings.json の appId/apiKey 等）は別の場所にあるが、念のため
+settings.json
+library/
+logs/
+# Mac 橋渡しのビルド物
+mac-bridge/.build/
+mac-bridge/.swiftpm/
+mac-bridge/Package.resolved

@@ -1,5 +1,8 @@
 PySide6>=6.6
 numpy>=1.24
 imageio-ffmpeg>=0.4.9
+pycdlib>=1.14
 websocket-client>=1.6
 bleak>=0.22
+# bHaptics 公式 Python SDK（Windows の本筋。Mac は公式 Swift SDK の橋渡しが本筋で、こちらは控え）
+bhaptics-python>=0.2

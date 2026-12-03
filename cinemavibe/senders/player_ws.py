@@ -1,9 +1,8 @@
-"""Windows 本命ルート: bHaptics Player の公式ローカル受け口（WebSocket）へ送る。
+"""予備ルート: bHaptics Player の旧方式ローカル WebSocket（ws://127.0.0.1:15881/v2/feedbacks）。
 
-bHaptics Player はパソコン内 (127.0.0.1:15881) で WebSocket を待ち受けています。
-公式 JavaScript SDK (tact-js) などと同じ「frame（ドット指定）」形式のメッセージを送ります。
-Player が TactSuit との Bluetooth 接続を受け持つので、こちらは Player が起動していて
-スーツが Player に接続済みであれば動きます。外部へは一切通信しません。
+appId / apiKey 不要。Windows の bHaptics Player が受け付けます。
+ベストは VestFront / VestBack（各 20 点）、腕は ForearmL / ForearmR、足は FootL / FootR の点番号で送ります。
+32 個ベストの点番号への対応は配置データ（layout.json の sdk.position / sdk.dot）で差し替えられます。
 """
 from __future__ import annotations
 
@@ -12,55 +11,53 @@ import threading
 
 import numpy as np
 
+from ..devices import Layout
 from .base import Sender
 
 DEFAULT_URLS = [
     "ws://127.0.0.1:15881/v2/feedbacks?app_id=com.cinemavibe.app&app_name=CinemaVibe",
     "ws://127.0.0.1:15881/v2/feedbacks",
 ]
-FRAME_MS = 100  # 1回の指示の持続時間。毎回同じ Key で上書きするので途切れない
-
-
-def build_frame_message(frame: np.ndarray, duration_ms: int = FRAME_MS) -> dict:
-    """40 モーター分の強さ → Player 用メッセージ。0〜19 は VestFront、20〜39 は VestBack。"""
-    submits = []
-    for pos, key, rng in (("VestFront", "cinemavibe_front", range(0, 20)),
-                          ("VestBack", "cinemavibe_back", range(20, 40))):
-        dots = [
-            {"Index": m - rng.start, "Intensity": int(round(float(frame[m])))}
-            for m in rng
-            if frame[m] >= 0.5
-        ]
-        submits.append({
-            "Type": "frame",
-            "Key": key,
-            "Frame": {
-                "Position": pos,
-                "PathPoints": [],
-                "DotPoints": dots,
-                "DurationMillis": duration_ms,
-            },
-        })
-    return {"Register": [], "Submit": submits}
-
-
+FRAME_MS = 100
 TURN_OFF = {"Register": [], "Submit": [{"Type": "turnOffAll", "Key": ""}]}
 
 
+def build_message(frames: dict, layout: Layout, duration_ms: int = FRAME_MS) -> dict:
+    """{デバイス: 強さ} → Player 用メッセージ。同じ Key で毎回上書きするので途切れない。"""
+    dots: dict[str, list] = {}
+    for dev, f in frames.items():
+        for m in layout.motors.get(dev, []):
+            pos = m.sdk.get("position")
+            if not pos or m.index >= len(f):
+                continue
+            lst = dots.setdefault(pos, [])
+            v = int(round(float(f[m.index])))
+            if v > 0:
+                lst.append({"Index": int(m.sdk.get("dot", m.index)), "Intensity": v})
+    submits = [{"Type": "frame", "Key": f"cinemavibe_{pos}",
+                "Frame": {"Position": pos, "PathPoints": [], "DotPoints": d, "DurationMillis": duration_ms}}
+               for pos, d in dots.items()]
+    return {"Register": [], "Submit": submits}
+
+
 class PlayerWebSocketSender(Sender):
-    name = "bHaptics Player"
+    name = "bHaptics Player 旧WebSocket（予備）"
     tick_s = 0.025
 
-    def __init__(self, urls=None):
+    def __init__(self, urls=None, **_):
         self.urls = list(urls or DEFAULT_URLS)
         self.ws = None
         self.url = None
         self._lock = threading.Lock()
-        self._last = None
+        self.layout = Layout.load()
 
     @property
     def is_connected(self) -> bool:
         return self.ws is not None
+
+    def present_devices(self) -> set:
+        # 旧方式では接続中のデバイスを問い合わせられないため、配置データ上の全デバイスへ送る（無い物は Player が無視）
+        return set(self.layout.motors)
 
     def connect(self) -> str:
         import websocket  # websocket-client
@@ -72,19 +69,17 @@ class PlayerWebSocketSender(Sender):
                 ws.settimeout(1)
                 self.ws, self.url = ws, url
                 self._start_reader()
-                return f"bHaptics Player に接続しました（{url.split('?')[0]}）"
+                return f"bHaptics Player（旧WebSocket）に接続しました（{url.split('?')[0]}）"
             except Exception as ex:  # noqa: BLE001
                 errors.append(f"{url}\n  → {type(ex).__name__}: {ex}")
         raise ConnectionError(
-            "bHaptics Player に接続できませんでした。\n"
+            "bHaptics Player に接続できませんでした（旧WebSocket）。\n"
             "・bHaptics Player が起動しているか確認してください。\n"
-            "・Player の画面で TactSuit が接続済み（緑）になっているか確認してください。\n"
-            "・Player の WebSocket ポート 15881 がファイアウォール等で塞がれていないか確認してください。\n\n"
-            "試した接続先:\n" + "\n".join(errors)
-        )
+            "・Player の画面で TactSuit が接続済みか確認してください。\n"
+            "・ポート 15881 がファイアウォール等で塞がれていないか確認してください。\n\n"
+            "試した接続先:\n" + "\n".join(errors))
 
     def _start_reader(self):
-        # Player からの状態通知を読み捨てる（溜まると詰まるため）
         ws = self.ws
 
         def run():
@@ -109,14 +104,14 @@ class PlayerWebSocketSender(Sender):
                 self.ws = None
                 raise ConnectionError("bHaptics Player との接続が切れました。もう一度「接続」を押してください。")
 
-    def send(self, frame: np.ndarray) -> None:
-        self._send_json(build_frame_message(frame))
-        self._last = frame
+    def send(self, frames) -> None:
+        self._send_json(build_message(frames, self.layout))
 
     def stop_all(self) -> None:
         if self.ws is not None:
             try:
-                self._send_json(build_frame_message(np.zeros(40), 1))
+                zero = {d: np.zeros(len(ms)) for d, ms in self.layout.motors.items()}
+                self._send_json(build_message(zero, self.layout, 1))
                 self._send_json(TURN_OFF)
             except Exception:
                 pass

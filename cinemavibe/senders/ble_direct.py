@@ -1,4 +1,8 @@
-"""Mac 用ルート: Bluetooth (BLE) で TactSuit に直接送る【実験的・公式保証外】。
+"""予備の実験ルート: Bluetooth (BLE) で TactSuit に直接送る【実験的・公式保証外】。
+
+本筋は bHaptics 公式 SDK ＋ bHaptics Player 経由です。このルートは Player が使えない時の予備で、
+ベストのみ対応です（腕・足は対象外）。ドングルは使わず、パソコン内蔵の Bluetooth を使います。
+
 
 bHaptics 公式は Mac 版 Player を提供していないため、有志が解析した BLE 通信
 （Linux 向け bhaptics-linux / SenseShift などで公開されている内容）を参考に、
@@ -22,27 +26,23 @@ from concurrent.futures import Future
 
 import numpy as np
 
+from ..devices import Layout
 from .base import Sender
 
 NAME_PREFIXES = ("TactSuit", "Tactot")
 MOTOR_CHAR = "6e40000a-b5a3-f393-e0a9-e50e24dcca9e"
 BATTERY_CHAR = "6e400008-b5a3-f393-e0a9-e50e24dcca9e"
 
-# 台本の前面ドット (0〜19, 4列x5段) → 通信スロット (0〜39) の対応表（X40 / Pro 既定）
-FRONT_TO_SLOT = [31, 30, 1, 0, 33, 32, 3, 2, 35, 34, 5, 4, 37, 36, 7, 6, 39, 38, 9, 8]
-# 台本の背面ドット (20〜39 → 0〜19) → 通信スロット
-BACK_TO_SLOT = [10, 11, 20, 21, 12, 13, 22, 23, 14, 15, 24, 25, 16, 17, 26, 27, 18, 19, 28, 29]
-MOTOR_TO_SLOT = FRONT_TO_SLOT + BACK_TO_SLOT
-
-
-def to_slots(frame: np.ndarray) -> list[int]:
-    """台本の 40 モーター (0〜100) → 通信スロット 40 個 (0〜15)。"""
+def to_slots(frame: np.ndarray, layout) -> list[int]:
+    """ベストの強さ (0〜100, 配置データの番号順) → 通信スロット 40 個 (0〜15)。対応表は layout.json の ble_slot。"""
     slots = [0] * 40
-    for m in range(40):
-        v = int(round(float(frame[m]) * 15.0 / 100.0))
-        if frame[m] > 0 and v == 0:
-            v = 1  # ごく弱い振動も消えないように
-        slots[MOTOR_TO_SLOT[m]] = max(slots[MOTOR_TO_SLOT[m]], min(15, v))
+    for m in layout.motors.get("vest", []):
+        if m.ble_slot is None or m.index >= len(frame):
+            continue
+        v = int(round(float(frame[m.index]) * 15.0 / 100.0))
+        if frame[m.index] > 0 and v == 0:
+            v = 1
+        slots[m.ble_slot] = max(slots[m.ble_slot], min(15, v))
     return slots
 
 
@@ -51,10 +51,12 @@ def pack(slots: list[int]) -> bytes:
 
 
 class BleDirectSender(Sender):
-    name = "BLE 直接（実験的）"
+    name = "BLE 直接（実験的・公式保証外）"
     tick_s = 0.02
+    experimental = True
 
-    def __init__(self, scan_timeout: float = 12.0):
+    def __init__(self, scan_timeout: float = 12.0, **_):
+        self.layout = Layout.load()
         self.scan_timeout = scan_timeout
         self.loop = asyncio.new_event_loop()
         self.loop.set_exception_handler(self._loop_error)
@@ -70,7 +72,7 @@ class BleDirectSender(Sender):
 
     @staticmethod
     def _loop_error(loop, ctx):
-        from ..errors import report_error
+        from ..ui.errors import report_error
 
         ex = ctx.get("exception")
         detail = ctx.get("message", "")
@@ -84,6 +86,9 @@ class BleDirectSender(Sender):
     def is_connected(self) -> bool:
         c = self.client
         return c is not None and c.is_connected
+
+    def present_devices(self) -> set:
+        return {"vest"}
 
     def _run(self, coro, timeout=None):
         return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
@@ -128,12 +133,15 @@ class BleDirectSender(Sender):
         except Exception:
             self.battery = None
         bat = f"、電池 {self.battery}%" if self.battery is not None else ""
-        return f"{self.device_name} に BLE で直接接続しました（実験的{bat}）"
+        return f"{self.device_name} に BLE で直接接続しました（実験的・公式保証外{bat}。ベストのみ）"
 
     async def _write(self, data: bytes):
         await self.client.write_gatt_char(MOTOR_CHAR, data, response=False)
 
-    def send(self, frame: np.ndarray) -> None:
+    def send(self, frames) -> None:
+        frame = frames.get("vest")
+        if frame is None:
+            return
         if not self.is_connected:
             raise ConnectionError("TactSuit との BLE 接続が切れました。もう一度「接続」を押してください。")
         if self._pending is not None:
@@ -143,7 +151,7 @@ class BleDirectSender(Sender):
             self._pending = None
             if exc:
                 raise exc
-        data = pack(to_slots(frame))
+        data = pack(to_slots(frame, self.layout))
         now = time.monotonic()
         if data == self._last and now - self._last_sent_at < 0.2:
             return
