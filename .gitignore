@@ -21,3 +21,5 @@ mac-bridge/.build/
 mac-bridge/.swiftpm/
 mac-bridge/Package.resolved
 cache/
+# ダブルクリック組み立ての記録
+組み立てログ.txt
