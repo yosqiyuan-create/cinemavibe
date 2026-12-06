@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import re
 
 
 LOG_TAIL_LINES = 80
@@ -19,12 +18,17 @@ def log_tail(text: str, n: int = LOG_TAIL_LINES) -> str:
     return "\n".join(lines[-n:])
 
 
-def _summary_text(sm: dict) -> str:
-    from .vision import summary_text
+SUIT = "これから観る映画を、体に着けた振動スーツ（胸・お腹・背中）と一緒に観ます。"
+ASK = "どの場面をどう振動させると良いか、条件を決めてください。"
 
-    if not sm.get("video"):
-        return f"場面 {sm.get('scenes', 0)} 個（音だけで解析）"
-    return re.sub(r"（映像 \d+ コマを解析）$", "", summary_text(sm))  # 数だけ残す
+# プロンプトに出す解析結果の項目（この順）。「光だけ」（flash）は出さない（光だけの場面は振動させない決まりのため）
+SUMMARY_ITEMS = (("rain", "雨"), ("thunder", "雷"), ("flash_explosion", "爆発・閃光"), ("flicker", "明かりのゆらぎ"),
+                 ("approach", "何かが近づく"), ("direction", "動き"))
+
+
+def _summary_text(sm: dict) -> str:
+    """解析結果の実数（例: 雨 1箇所、雷 0箇所、…、動き 2箇所）。"""
+    return "、".join(f"{name} {int(sm.get(key, 0) or 0)}箇所" for key, name in SUMMARY_ITEMS)
 
 
 def build_consult(movie: dict | None) -> str:
@@ -34,12 +38,9 @@ def build_consult(movie: dict | None) -> str:
         return ""
     sm = movie.get("summary")
     if sm:
-        lines = ["これから観る映画を、体に着けた振動スーツ（胸・お腹・背中・腕・足）と一緒に観ます。"
-                 f"映像と音を解析したところ、{_summary_text(sm)}が見つかりました。",
-                 "どの場面の振動を強くしたり、弱くしたり、無くしたりすると良いか、相談に乗ってください。"]
-    else:
-        lines = ["これから観る映画を、体に着けた振動スーツ（胸・お腹・背中・腕・足）と一緒に観ます。",
-                 "どの場面の振動を強くしたり、弱くしたり、無くしたりすると良いか、相談に乗ってください。"]
+        lines = [f"{SUIT}映画を解析したところ、{_summary_text(sm)}が見つかりました。{ASK}"]
+    else:  # まだ解析していない時は、解析結果の文を入れない
+        lines = [f"{SUIT}{ASK}"]
     c = movie.get("consultation")
     if c and str(c.get("conditions", "")).strip():
         lines += ["", "前に決めた条件は次の通りです。", str(c["conditions"]).strip()]

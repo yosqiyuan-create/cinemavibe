@@ -189,7 +189,7 @@ def test_prompt_area_is_inside_the_main_screen_with_only_text_and_copy(app, samp
     assert p.window() is w and p.isVisible()  # 別の窓ではなく、メイン画面の中
     assert [b.text() for b in p.findChildren(QPushButton) if b.isVisibleTo(p)] == ["プロンプトをコピー", "全コピー"]
     assert not p.findChildren(QComboBox) and len(p.findChildren(QPlainTextEdit)) == 1
-    assert "相談に乗ってください" not in p.full_text()  # 映画が無い時はプロンプトを出さない
+    assert "条件を決めてください" not in p.full_text()  # 映画が無い時はプロンプトを出さない
     assert "[情報]" not in p.full_text() and "起動:" not in p.full_text()  # 説明付きの記録は出さない（ログ窓だけ）
     assert p.status_text().startswith("待機中")
     w.load_movie(sample)
@@ -207,11 +207,11 @@ def test_prompt_area_is_inside_the_main_screen_with_only_text_and_copy(app, samp
     assert "At least one output file must be specified" not in p.full_text()  # 映画を調べる ffmpeg は正しく呼ぶ
     assert "exit code 1" not in lines and "exit code 0" in lines
     text = p.last_block()
-    assert "相談に乗ってください" not in p.full_text()  # プロンプトは欄に出さない（「プロンプトをコピー」でコピー）
+    assert "条件を決めてください" not in p.full_text()  # プロンプトは欄に出さない（「プロンプトをコピー」でコピー）
     QGuiApplication.clipboard().setText("")
     p.btn_prompt.click()
     assert QGuiApplication.clipboard().text() == text
-    assert "相談に乗ってください" in text  # 普通の文章
+    assert "条件を決めてください" in text  # 普通の文章
     src = MediaSource.open(sample)
     for unwanted in (src.display, src.file_name, "sample", "対象: 強さ", "1 行に 1 つ", "もっと強く、強く",
                      "ジャンル", "シネマバイブは", "作成日時", "#"):
@@ -290,7 +290,7 @@ def test_error_full_text_shows_in_the_prompt_area_and_copies(app, sample, monkey
     assert p.status_kind == "error" and "エラー" in p.status_text()
     w.load_movie(sample)  # 次に映画を開くと、プロンプトに戻る
     _wait(app, lambda: not p.error_mode and p.status_kind == "idle")  # 「映画を調べています」が終わるまで
-    assert "相談に乗ってください" in p.last_block()
+    assert "条件を決めてください" in p.last_block()
     w.close()
 
 
@@ -320,3 +320,22 @@ def test_notice_is_not_an_error(app, monkeypatch):
     assert notices == ["先に映画を開いてください"] * 2
     assert not w.prompt_panel.error_mode
     w.close()
+
+
+def test_consult_prompt_wording():
+    """部位は胸・お腹・背中だけ。解析結果の実数を入れる。「光だけ」は出さない。"""
+    from cinemavibe import claude_prompt
+
+    sm = {"video": True, "rain": 2, "thunder": 1, "flash_explosion": 3, "flash": 7, "approach": 4, "flicker": 5,
+          "direction": 6, "frames": 999}
+    text = claude_prompt.build_consult({"summary": sm})
+    assert text == ("これから観る映画を、体に着けた振動スーツ（胸・お腹・背中）と一緒に観ます。"
+                    "映画を解析したところ、雨 2箇所、雷 1箇所、爆発・閃光 3箇所、明かりのゆらぎ 5箇所、"
+                    "何かが近づく 4箇所、動き 6箇所が見つかりました。"
+                    "どの場面をどう振動させると良いか、条件を決めてください。\n")
+    assert "腕" not in text and "足" not in text and "光だけ" not in text and "7" not in text
+    before = claude_prompt.build_consult({"summary": None})
+    assert before == ("これから観る映画を、体に着けた振動スーツ（胸・お腹・背中）と一緒に観ます。"
+                      "どの場面をどう振動させると良いか、条件を決めてください。\n")
+    with_cond = claude_prompt.build_consult({"summary": sm, "consultation": {"conditions": "雨は弱く"}})
+    assert with_cond.startswith(text.rstrip("\n")) and with_cond.rstrip().endswith("雨は弱く")
