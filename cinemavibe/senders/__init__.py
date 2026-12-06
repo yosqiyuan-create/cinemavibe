@@ -83,7 +83,8 @@ def connect(kind: str) -> tuple[Sender, str]:
             return s, msg
         except Exception as ex:  # noqa: BLE001
             text = "".join(traceback.format_exception(ex))
-            log.error("接続", f"{LABELS[k]} に接続できません: {ex}")
+            log.error("接続", f"{LABELS[k]} に接続できません")  # 説明はログ窓だけ
+            log.record(text, "error")  # エラーの全文をそのまま
             errors.append(f"■ {LABELS[k]}\n{text}")
             if s is not None:
                 try:

@@ -335,6 +335,7 @@ def _run_piece(source: MediaSource, a: float, b: float, cfg: dict, stereo: str, 
         rc = proc.wait()
         th.join(timeout=2)
     err = b"".join(err_lines).decode("utf-8", "replace").strip()
+    log.output(err, rc)
     return rows, n, (f"終了コード {rc}: {err}" if rc not in (0, None) and err else ""), stalled[0]
 
 
@@ -515,6 +516,7 @@ def _analyze_stream(source, duration, atoms, stereo, progress, should_cancel, cf
         rc = proc.wait()
         th.join(timeout=2)
     err = b"".join(err_lines).decode("utf-8", "replace").strip()
+    log.output(err, rc)
     if not got and not rows:
         raise ffmpeg_util.FFmpegError(
             "映像を取り出せませんでした（映像の解析）。\n"

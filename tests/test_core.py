@@ -294,6 +294,34 @@ def test_parse_probe_tracks():
     assert s[0].language == "jpn" and not s[0].bitmap and s[1].bitmap
 
 
+def test_parse_probe_reads_only_the_input_not_the_null_output():
+    """映画を調べる時は出力先を null にして呼ぶので、後ろの Output #0 の行は読まない。"""
+    text = """Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':
+  Duration: 00:00:20.00, start: 0.000000, bitrate: 918 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High), yuv420p(progressive), 640x360 [SAR 1:1 DAR 16:9], 30 fps (default)
+  Stream #0:1[0x2](und): Audio: aac (LC), 48000 Hz, mono, fltp, 128 kb/s (default)
+Stream mapping:
+  Stream #0:0 -> #0:0 (copy)
+  Stream #0:1 -> #0:1 (copy)
+Output #0, null, to 'pipe:':
+  Stream #0:0(und): Video: h264 (High), yuv420p(progressive), 640x360 [SAR 1:1 DAR 16:9], q=2-31, 30 fps (default)
+  Stream #0:1(und): Audio: aac (LC), 48000 Hz, mono, fltp, 128 kb/s (default)
+"""
+    pr = ffmpeg_util.parse_probe(text)
+    assert len(pr.streams) == 2 and len(pr.audio()) == 1 and pr.width == 640
+
+
+def test_probe_calls_ffmpeg_with_an_output(sample):
+    """出力先なしで呼ぶと「At least one output file must be specified」（exit code 1）になる。"""
+    from cinemavibe.media.source import MediaSource
+
+    proc = ffmpeg_util.run(MediaSource.open(sample), ffmpeg_util.PROBE_ARGS)
+    _, err = ffmpeg_util.collect(proc, 60)
+    assert proc.returncode == 0 and b"At least one output file" not in err
+    pr = ffmpeg_util.probe(MediaSource.open(sample))
+    assert len(pr.streams) == 2 and pr.duration > 0
+
+
 def test_srt_cp932_and_lookup():
     raw = "1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>こんにちは</i>\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\n二行\r\n目\r\n".encode("cp932")
     cues = parse_srt(decode_bytes(raw))

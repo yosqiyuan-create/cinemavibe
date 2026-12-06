@@ -12,6 +12,7 @@ from typing import Iterator
 
 import numpy as np
 
+from ..logbus import log
 from .source import MediaSource
 
 
@@ -52,6 +53,7 @@ def run(source: MediaSource, out_args: list[str], pre_args: list[str] | None = N
     ff = find_ffmpeg()
     in_args = source.ffmpeg_input_args()
     cmd = [ff, "-hide_banner", "-nostdin" if not source.is_iso else "-y"] + (pre_args or []) + in_args + out_args
+    log.cmd(cmd)
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if source.is_iso else subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
     proc.cmdline = cmd  # type: ignore[attr-defined]
@@ -98,7 +100,9 @@ def collect(proc: subprocess.Popen, timeout: float = 120) -> tuple[bytes, bytes]
         proc.wait()
     for t in ts:
         t.join(timeout=5)
-    return (out[0] if out else b""), (err[0] if err else b"")
+    err_b = err[0] if err else b""
+    log.output(err_b, proc.returncode)  # ffmpeg の出力（標準エラー）をそのまま
+    return (out[0] if out else b""), err_b
 
 
 # ---------------------------------------------------------------- 調査（トラック・3D・長さ）
@@ -158,6 +162,10 @@ _STREAM = re.compile(r"Stream #0:(\d+)(?:\[0x[0-9a-f]+\])?(?:\((\w+)\))?: (Video
 
 def parse_probe(text: str) -> ProbeResult:
     r = ProbeResult(raw=text)
+    # 読むのは入力（Input #0）の情報だけ。後ろの「Stream mapping:」「Output #0」の行は出力先の情報なので読まない
+    cut = re.search(r"^(Stream mapping:|Output #)", text, re.M)
+    if cut:
+        text = text[:cut.start()]
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", text)
     if m:
         h, mi, s = m.groups()
@@ -196,8 +204,14 @@ def parse_probe(text: str) -> ProbeResult:
     return r
 
 
+# 情報を調べるだけの呼び出し: 出力先を null（何も書き出さない）にし、0 秒でやめる。
+# 出力先なしで呼ぶと「At least one output file must be specified」（exit code 1）になるため。
+# （同梱の imageio-ffmpeg には ffprobe が無いので、ffmpeg のまま正しい形で呼ぶ）
+PROBE_ARGS = ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-t", "0", "-f", "null", "-"]
+
+
 def probe(source: MediaSource) -> ProbeResult:
-    proc = run(source, [], limit_bytes=48 << 20)
+    proc = run(source, PROBE_ARGS, limit_bytes=48 << 20)
     _, err = collect(proc, 60)
     text = err.decode("utf-8", "replace")
     r = parse_probe(text)
@@ -296,6 +310,7 @@ def iter_audio(source: MediaSource, sample_rate: int, audio_index: int = 0,
         rc = proc.wait()
         t.join(timeout=2)
     err = b"".join(err_lines).decode("utf-8", "replace")
+    log.output(err, rc)
     if rc != 0 or not got:
         hint = ""
         if source.is_iso:

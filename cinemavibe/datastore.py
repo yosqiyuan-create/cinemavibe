@@ -119,8 +119,11 @@ def open_folder(p: Path):
     import subprocess
 
     if sys.platform == "win32":
+        log.cmd(["start", str(p)])
         os.startfile(str(p))  # noqa: S606
     elif sys.platform == "darwin":
+        log.cmd(["open", str(p)])
         subprocess.Popen(["open", str(p)])
     else:
+        log.cmd(["xdg-open", str(p)])
         subprocess.Popen(["xdg-open", str(p)])

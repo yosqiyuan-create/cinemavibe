@@ -154,6 +154,9 @@ class MainWindow(QMainWindow):
         self.btn_analyze = QPushButton("台本を作る")
         self.btn_analyze.setEnabled(False)  # 映画を開くまでは押せない
         self.btn_analyze.clicked.connect(self.start_analysis)
+        self.btn_library = QPushButton("台本ライブラリ…")
+        self.btn_library.setToolTip("保存されている台本の一覧です。1 本ずつ削除できます")
+        self.btn_library.clicked.connect(self.show_library)
         self.btn_log = QPushButton("ログ窓")
         self.btn_log.clicked.connect(self.show_log)
         head.addStretch(1)
@@ -161,6 +164,7 @@ class MainWindow(QMainWindow):
         for b in (self.btn_open, self.btn_consult, self.btn_reflect, self.btn_analyze):
             top.addWidget(b)
         top.addStretch(1)
+        top.addWidget(self.btn_library)
         self.topbar = QWidget()
         tb = QVBoxLayout(self.topbar)
         tb.setContentsMargins(0, 0, 0, 0)
@@ -175,7 +179,7 @@ class MainWindow(QMainWindow):
         root.addWidget(self.media_row)
         self.video.setMinimumHeight(280)
         # 映像の右に「プロンプト」の場所（状態・進み具合・全文・コピー。エラーの全文もここに出る）
-        self.prompt_panel = PromptPanel()
+        self.prompt_panel = PromptPanel(bus=log, log_dir=datastore.data_dir() / "logs")
         self.prompt_panel.setMinimumWidth(300)
         self.progress_row = ProgressPanel(self)
         self.progress_row.alive = lambda: any(w.isRunning() for w in self.workers)
@@ -250,6 +254,7 @@ class MainWindow(QMainWindow):
 
         m = self.menuBar().addMenu("ファイル")
         for text, fn in (("映画を開く…", self.open_movie), ("字幕ファイル（SRT）を読む…", self.open_srt),
+                         ("台本ライブラリ（一覧・削除）…", self.show_library),
                          ("データフォルダを開く", lambda: datastore.open_folder(datastore.data_dir()))):
             a = QAction(text, self)
             a.triggered.connect(fn)
@@ -581,6 +586,7 @@ class MainWindow(QMainWindow):
                             "（条件を足したい時は「相談記録を付ける」）")
         self._update_files_label()
         self._idle_status()
+        self.prompt_panel.mark_done()
 
     def _title_chosen(self):
         if self.source and self.source.is_iso:
@@ -661,6 +667,22 @@ class MainWindow(QMainWindow):
             self._error = None
             self._update_files_label()
             self._idle_status()
+
+    def show_library(self):
+        """台本ライブラリ（保存されている台本の一覧。1 本ずつ削除できる）。"""
+        from .dialogs import LibraryDialog
+
+        LibraryDialog(self, on_deleted=self._script_deleted).exec()
+
+    def _script_deleted(self, path):
+        """台本ライブラリから台本を削除した後: 今開いている映画の台本だったら、台本なしに戻す。"""
+        if self.script_path and Path(self.script_path).resolve() == Path(path).resolve():
+            self.set_script(None, None)
+            self._idle_status()
+            log.info("台本", "開いている映画の台本を削除したので、台本なしに戻しました（「台本を作る」で作り直せます）")
+            self.statusBar().showMessage("台本を削除しました（「台本を作る」で作り直せます）", 10000)
+        else:
+            self.statusBar().showMessage("台本を削除しました", 10000)
 
     def cancel_jobs(self):
         for w in list(self.workers):
@@ -922,8 +944,10 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "prompt_panel"):
             return
         if self._error:
-            self.prompt_panel.show_error(self._error["title"],
-                                         claude_prompt.build_error(self.claude_state(), self._error, log.text()))
+            if not self._error.get("shown"):  # エラーの報告は 1 回だけ欄に足す
+                self._error["shown"] = True
+                self.prompt_panel.show_error(self._error["title"],
+                                             claude_prompt.build_error(self.claude_state(), self._error, log.records_text()))
         else:
             self.prompt_panel.show_prompt(claude_prompt.build_consult(self.prompt_movie()))
 
@@ -973,6 +997,7 @@ class MainWindow(QMainWindow):
             self.player.stop()
             self.engine.stop()
             self.log_window.close()
+            self.prompt_panel.close_log()
             set_error_sink(None)
         finally:
             super().closeEvent(e)

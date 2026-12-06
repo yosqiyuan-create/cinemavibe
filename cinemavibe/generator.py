@@ -124,6 +124,43 @@ def library_path(source: MediaSource):
     return datastore.path("library") / source.library_name()
 
 
+LIBRARY_SUFFIX = ".cinemavibe.json"
+
+
+def list_library() -> list[dict]:
+    """台本ライブラリに保存されている台本の一覧（映画名の順）。
+    1 本ごとに path（ファイル）・movie（映画名。ISO は「ファイル名 ／ 作品」）・created（作った日時）を返す。"""
+    lib = datastore.path("library")
+    items = []
+    for p in sorted(lib.glob("*" + LIBRARY_SUFFIX)) if lib.is_dir() else []:
+        movie, created = "", ""
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            m = d.get("movie") or {}
+            movie = str(m.get("file") or "")
+            if m.get("iso_title"):
+                movie += f" ／ {m['iso_title']}"
+            created = str(d.get("created") or "")
+        except (OSError, ValueError, AttributeError):
+            pass  # 読めない台本も、一覧には出す（消せるように）
+        items.append({"path": p, "movie": movie or p.name.removesuffix(LIBRARY_SUFFIX), "created": created})
+    items.sort(key=lambda it: (it["movie"].lower(), it["created"]))
+    return items
+
+
+def delete_from_library(path) -> None:
+    """台本ライブラリの台本を 1 本だけ削除する（ライブラリの外のファイル・台本以外のファイルは消さない）。
+    映像・音声の解析結果（次に台本を作る時に使う途中結果）は残す。"""
+    from pathlib import Path
+
+    p = Path(path)
+    lib = datastore.path("library").resolve()
+    if p.resolve().parent != lib or not p.name.endswith(LIBRARY_SUFFIX):
+        raise ValueError(f"台本ライブラリの台本ではありません: {p}")
+    p.unlink()
+    log.info("台本", f"台本ライブラリから削除しました: {p}")
+
+
 def apply_horror(events: list[Event], scenes: list[dict], rules: dict) -> list[Event]:
     """ホラーの原則: 驚かしの直前は振動ゼロの時間を残し、長く続く音は弱く（落差を大きく）。"""
     before = float(rules.get("silence_before_scare_s", 1.5))

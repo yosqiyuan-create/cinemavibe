@@ -6,7 +6,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
-from cinemavibe import conditions, generator, records  # noqa: E402
+from cinemavibe import conditions, datastore, generator, records  # noqa: E402
 from cinemavibe.media.source import MediaSource  # noqa: E402
 
 
@@ -155,7 +155,7 @@ def test_main_screen_has_only_the_simple_flow(app, sample):
                  "外部プレーヤーと合わせる…", "SDK の設定…", "鑑賞後の感想・修正…"):
         assert gone not in buttons, gone
     for kept in ("映画を開く…", "相談記録を付ける…", "条件をパターン集へ…", "台本を作る", "▶ 再生", "■ 終了",
-                 "コピー", "接続", "テスト振動"):
+                 "全コピー", "接続", "テスト振動"):
         assert kept in buttons, kept
     assert not w.findChildren(QTabWidget)  # タブ（強さ・鑑賞後・データ など）は無い
     assert {c.text() for c in w.findChildren(QCheckBox)} == {"振動あり"}  # 「映像も解析する」なども無い
@@ -187,13 +187,30 @@ def test_prompt_area_is_inside_the_main_screen_with_only_text_and_copy(app, samp
     w.show()
     p = w.prompt_panel
     assert p.window() is w and p.isVisible()  # 別の窓ではなく、メイン画面の中
-    assert [b.text() for b in p.findChildren(QPushButton) if b.isVisibleTo(p)] == ["コピー"]  # ボタンはコピーだけ
+    assert [b.text() for b in p.findChildren(QPushButton) if b.isVisibleTo(p)] == ["プロンプトをコピー", "全コピー"]
     assert not p.findChildren(QComboBox) and len(p.findChildren(QPlainTextEdit)) == 1
-    assert p.full_text() == ""  # 映画が無い時は何も出さない
+    assert "相談に乗ってください" not in p.full_text()  # 映画が無い時はプロンプトを出さない
+    assert "[情報]" not in p.full_text() and "起動:" not in p.full_text()  # 説明付きの記録は出さない（ログ窓だけ）
     assert p.status_text().startswith("待機中")
     w.load_movie(sample)
     _wait(app, lambda: w.source is not None and w.probe is not None)
-    text = p.full_text()
+    _wait(app, lambda: "\n終了" in p.full_text())  # 作業が終わったら「終了」
+    lines = p.full_text().split("\n")
+    assert "終了" in lines
+    assert any(ln.startswith("$ ") and "ffmpeg" in ln and sample in ln for ln in lines)  # 実行した処理そのもの
+    assert any(ln.startswith("Input #0") for ln in lines)  # その出力そのもの（ffmpeg の出力の行）
+    assert any(ln.startswith("exit code ") for ln in lines)
+    import re as _re
+
+    japanese = [ln for ln in lines if _re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", ln) and ln != "終了"]
+    assert not japanese, japanese  # 日本語の説明文は作って出さない（「終了」だけ）
+    assert "At least one output file must be specified" not in p.full_text()  # 映画を調べる ffmpeg は正しく呼ぶ
+    assert "exit code 1" not in lines and "exit code 0" in lines
+    text = p.last_block()
+    assert "相談に乗ってください" not in p.full_text()  # プロンプトは欄に出さない（「プロンプトをコピー」でコピー）
+    QGuiApplication.clipboard().setText("")
+    p.btn_prompt.click()
+    assert QGuiApplication.clipboard().text() == text
     assert "相談に乗ってください" in text  # 普通の文章
     src = MediaSource.open(sample)
     for unwanted in (src.display, src.file_name, "sample", "対象: 強さ", "1 行に 1 つ", "もっと強く、強く",
@@ -204,7 +221,10 @@ def test_prompt_area_is_inside_the_main_screen_with_only_text_and_copy(app, samp
     p.copy()
     assert QGuiApplication.clipboard().text() == p.full_text()
     assert p.text.verticalScrollBarPolicy() == Qt.ScrollBarAlwaysOn
+    # 欄に出した内容は、ファイルにも自動で保存される
+    assert p.log_path and p.log_path.parent == datastore.data_dir() / "logs"
     w.close()
+    assert p.log_path.read_text(encoding="utf-8") == p.full_text() + "\n"
 
 
 def test_long_text_scrolls_to_the_end(app):
@@ -217,7 +237,19 @@ def test_long_text_scrolls_to_the_end(app):
     p.show_error("長いエラー", long)
     app.processEvents()
     sb = p.text.verticalScrollBar()
-    assert sb.isVisible() and sb.maximum() > 0 and p.full_text() == long
+    assert p.last_block() == long and long not in p.full_text()  # エラーの報告は欄に出さず、コピーできる
+    for i in range(3000):
+        p.append("info", f"{i} 行目")
+    app.processEvents()
+    sb = p.text.verticalScrollBar()
+    assert sb.isVisible() and sb.maximum() > 0
+    assert sb.value() == sb.maximum()  # 一番新しい行が見えている
+    for i in range(50):
+        p.post("info", f"追加 {i}")  # 別のスレッドからでも足せる
+    app.processEvents()
+    assert p.full_text().endswith("追加 49") and sb.value() == sb.maximum()
+    p.set_status("終了（できました）", "done")
+    assert p.full_text().endswith("\n終了")  # 欄には「終了」だけ
     p.close()
 
 
@@ -240,21 +272,25 @@ def test_error_full_text_shows_in_the_prompt_area_and_copies(app, sample, monkey
     p = w.prompt_panel
     w.start_analysis()
     _wait(app, lambda: p.error_mode)
-    full = p.full_text()
+    full = p.last_block()
     assert full.startswith("シネマバイブで次のエラーが出ました。原因と直し方を教えてください。")
     assert "作成日時" not in full and "##" not in full
     assert "\n映画: " not in full and "ジャンル" not in full  # 映画の名前の行・ジャンルは入れない
     assert "Traceback" in full and "長い説明の最後の行まで" in full and "シネマバイブ by Urushihara" in full
     assert "エラーの全文" in p.heading.text()
+    raw = p.full_text()
+    assert "\nTraceback (most recent call last):" in raw and "長い説明の最後の行まで" in raw  # エラーの全文をそのまま
+    assert "[エラー]" not in raw and "台本作り（音声・映像の解析）に失敗しました" not in raw  # 説明の見出しは出さない
+    assert "シネマバイブで次のエラーが出ました" not in raw  # エラーの報告（プロンプト）も欄には出さない
     QGuiApplication.clipboard().setText("")
     p.copy()
-    assert QGuiApplication.clipboard().text() == full
+    assert QGuiApplication.clipboard().text() == p.full_text()
     assert not dialogs  # 別の窓は出さない
     assert not w.progress_row.running
     assert p.status_kind == "error" and "エラー" in p.status_text()
     w.load_movie(sample)  # 次に映画を開くと、プロンプトに戻る
     _wait(app, lambda: not p.error_mode and p.status_kind == "idle")  # 「映画を調べています」が終わるまで
-    assert "相談に乗ってください" in p.full_text()
+    assert "相談に乗ってください" in p.last_block()
     w.close()
 
 

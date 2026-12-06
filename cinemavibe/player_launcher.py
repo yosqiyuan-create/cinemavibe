@@ -173,11 +173,14 @@ def launch(st: PlayerStatus) -> str:
     """Player を起動する（切り離して起動するので、シネマバイブを閉じても Player は動き続ける）。"""
     if st.path:
         if sys.platform == "darwin":
+            log.cmd(["open", "-g", st.path])
             subprocess.Popen(["open", "-g", st.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif sys.platform == "win32":
+            log.cmd([st.path])
             flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             subprocess.Popen([st.path], cwd=os.path.dirname(st.path), creationflags=flags, close_fds=True)
         else:
+            log.cmd([st.path])
             subprocess.Popen([st.path], start_new_session=True)
         return f"起動しました: {st.path}"
     r = _sdk_call("run_bhaptics_player", True)

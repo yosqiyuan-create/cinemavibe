@@ -82,7 +82,7 @@ def test_detections_show_while_making_the_script_and_in_the_prompt(app, vision_s
     assert not errors
     found = [t for t in states if "見つかった場面" in t]
     assert found and "雨の場面 1 箇所" in found[0] and "雷らしき場面 1 箇所" in found[0]
-    assert "雷らしき場面 1 箇所" in w.prompt_panel.full_text()
+    assert "雷らしき場面 1 箇所" in w.prompt_panel.last_block()
     assert states[-1].startswith("終了")
     w.close()
 

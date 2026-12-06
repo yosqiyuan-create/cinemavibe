@@ -67,8 +67,13 @@ class ShortcutError(RuntimeError):
 
 
 def _cli(args: list[str], timeout: float) -> subprocess.CompletedProcess:
+    from .logbus import log
+
+    log.cmd(["shortcuts", *args])
     try:
-        return subprocess.run(["shortcuts", *args], capture_output=True, timeout=timeout)
+        r = subprocess.run(["shortcuts", *args], capture_output=True, timeout=timeout)
+        log.output(r.stdout + r.stderr, r.returncode)
+        return r
     except FileNotFoundError as ex:
         raise ShortcutError(
             "macOS の「ショートカット」のコマンド（shortcuts）が見つかりません。\n"

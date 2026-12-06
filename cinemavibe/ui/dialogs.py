@@ -1,12 +1,82 @@
-"""相談記録・相談の条件をパターン集へ・集中モードの準備 の小窓。"""
+"""相談記録・相談の条件をパターン集へ・集中モードの準備・台本ライブラリ（一覧と削除） の小窓。"""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-                               QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QListWidget,
+                               QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout)
 
-from .. import datastore, focus_mode, records
+from .. import datastore, focus_mode, generator, records
+
+
+class LibraryDialog(QDialog):
+    """台本ライブラリ: 保存されている台本の一覧（映画名）から 1 本を選んで「削除」する。一括削除はしない。"""
+
+    def __init__(self, parent=None, on_deleted=None):
+        super().__init__(parent)
+        self.setWindowTitle("台本ライブラリ")
+        self.resize(620, 440)
+        self._on_deleted = on_deleted  # 削除した台本のファイルを受け取る（開いている映画の台本だった時のため）
+        lay = QVBoxLayout(self)
+        info = QLabel("保存されている台本の一覧です。1 本を選んで「削除」を押すと、確かめてから、その台本だけを削除します。")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+        self.list = QListWidget()
+        self.list.setSelectionMode(QAbstractItemView.SingleSelection)  # 1 本ずつ（一括削除はしない）
+        self.list.itemSelectionChanged.connect(self._update)
+        lay.addWidget(self.list, 1)
+        self.empty = QLabel("保存されている台本はありません。")
+        self.empty.setStyleSheet("color:#888")
+        lay.addWidget(self.empty)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.btn_delete = QPushButton("削除")
+        self.btn_delete.clicked.connect(self.delete_selected)
+        row.addWidget(self.btn_delete)
+        close = QPushButton("閉じる")
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        lay.addLayout(row)
+        self.reload()
+
+    def reload(self):
+        self.list.clear()
+        for it in generator.list_library():
+            when = it["created"].replace("T", " ")[:16]
+            item = QListWidgetItem(it["movie"] + (f"　（{when} に作成）" if when else ""))
+            item.setData(Qt.UserRole, it)
+            item.setToolTip(str(it["path"]))
+            self.list.addItem(item)
+        self.empty.setVisible(self.list.count() == 0)
+        self._update()
+
+    def _update(self):
+        self.btn_delete.setEnabled(len(self.list.selectedItems()) == 1)
+
+    def delete_selected(self):
+        items = self.list.selectedItems()
+        if len(items) != 1:
+            return
+        it = items[0].data(Qt.UserRole)
+        ans = QMessageBox.question(
+            self, "台本を削除",
+            f"次の台本を削除しますか？\n\n{it['movie']}\n\n削除した台本は元に戻せません"
+            "（映画はそのまま残ります。もう一度「台本を作る」で作り直せます）。",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if ans != QMessageBox.Yes:
+            return
+        try:
+            generator.delete_from_library(it["path"])
+        except Exception as ex:  # noqa: BLE001
+            from .errors import show_exception
+
+            show_exception(f"台本を削除できませんでした: {it['movie']}", ex, self)
+            self.reload()
+            return
+        if self._on_deleted:
+            self._on_deleted(it["path"])
+        self.reload()
 
 
 class ConsultDialog(QDialog):

@@ -83,7 +83,8 @@ def show_error(title: str, detail: str = "", parent=None):
     try:
         from ..logbus import log
 
-        log.error("エラー", f"{title}\n{(detail or '').rstrip()}")
+        log.error("エラー", title)  # 見出し（説明）はログ窓だけ
+        log.record((detail or "").rstrip() or title, "error")  # エラーの全文をそのまま（ログ欄・ログ窓）
     except Exception:
         pass
     full = error_full_text(title, detail)
