@@ -38,11 +38,10 @@ def test_events_found_and_vibrations_follow_the_picture(vision_sample):
     assert boom and all(abs(e.start - 9.0) < 0.5 for e in boom)
     assert "胸" not in {e.region for e in boom}
 
-    # 雨: 音はかすかでも、画面に雨が映っている間ずっと弱く
+    # 雨: 場面は見つける（解析は変えない）が、ただの環境なので既定では振動させない（v1.6.6）
     rain = scene(s, "rain", 12.0, 18.0)
     assert rain["start"] <= 12.6 and rain["end"] >= 17.4
-    r = ev("rain_seen")
-    assert r and max(e.intensity for e in r) <= 30 and min(e.start for e in r) < 13 and max(e.start for e in r) > 17
+    assert not ev("rain_seen")
 
     # 斬撃: 画面で右上→左下 → 体の右肩から左腰へ、画面の動きに合わせて走る
     sl = scene(s, "peak", 20.4, 20.6)
@@ -73,8 +72,9 @@ def test_events_found_and_vibrations_follow_the_picture(vision_sample):
     assert any(x.get("direction") == "右上→左下" for x in j)
     assert any(x.get("visual") == "flash" and x.get("source") == "音+映像" for x in j)
     fj = [x for x in j if x["kind"] == "flicker"]
-    assert fj and fj[0]["patterns"] == ["candle_flicker"] and fj[0]["detect_only"] == ["candle_flicker"]
-    assert "検出のみ" in fj[0]["vibration"]
+    assert fj and fj[0]["vibration"].startswith("なし")  # 台本に入れなかった場面も記録に残る
+    rj = [x for x in j if x["kind"] == "rain"]
+    assert rj and rj[0]["vibration"].startswith("なし")
 
     # 相談の材料: 検出数のまとめ
     sm = generator.load_summary(s.movie["content_id"])

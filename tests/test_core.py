@@ -62,8 +62,7 @@ def test_explosion_back_gunshot_chest_rain_all(sample):
         shot = [e for e in near(t - 0.05, t + 0.05) if e.device == "vest"]
         assert shot and all(lay.motors["vest"][e.motor].side == "front" and e.region == "胸" for e in shot)
     rain = [e for e in near(10.0, 18.0) if e.device == "vest"]
-    assert rain and max(e.intensity for e in rain) <= 35
-    assert len({e.motor for e in rain}) > 10
+    assert not rain  # かすかな雨の音（ただの環境音）は振動させない（v1.6.6）
     # 同じ映画・同じデータからは同じ台本
     s2 = generator.generate(MediaSource.open(sample))
     assert [e.to_dict() for e in s.events] == [e.to_dict() for e in s2.events]

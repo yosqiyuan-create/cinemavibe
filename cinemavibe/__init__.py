@@ -1,5 +1,5 @@
 """シネマバイブ by Urushihara"""
-__version__ = "1.6.5"
+__version__ = "1.6.6"
 APP_NAME = "シネマバイブ"
 AUTHOR = "Urushihara"
 TITLE = f"{APP_NAME} by {AUTHOR} v{__version__}"

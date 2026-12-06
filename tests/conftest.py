@@ -69,3 +69,11 @@ def dvdsub_sample(tmp_path_factory):
     from make_bitmap_sub_sample import main
 
     return main(str(tmp_path_factory.mktemp("b") / "dvd.mkv"), "dvd")
+
+
+@pytest.fixture(scope="session")
+def title_then_action_sample(tmp_path_factory):
+    """0〜5 秒は止まった絵（タイトル）のまま 3 秒に大きな音、5 秒からは映像が動き、6〜7 秒に銃声。"""
+    from make_still_sample import main
+
+    return main(str(tmp_path_factory.mktemp("t") / "title_then_action.mp4"), moving_from=5.0)

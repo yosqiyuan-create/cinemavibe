@@ -51,19 +51,19 @@ def _sum(s, t0, t1):
 def test_pasted_conditions_change_the_script(sample):
     base = _gen_with(sample, None)
     boom0, gun0, rain0 = _sum(base, 2.9, 3.4), _sum(base, 5.9, 7.2), _sum(base, 10, 18)
-    assert boom0 > 0 and gun0 > 0 and rain0 > 0
+    assert boom0 > 0 and gun0 > 0
+    assert rain0 == 0                                   # ただの環境音（かすかな雨の音）は、既定では振動させない
     s = _gen_with(sample, "爆発: なし\n銃声: もっと強く\n長く続く音: 弱く")
     assert _sum(s, 2.9, 3.4) == 0                       # 爆発は消えた
     assert _sum(s, 5.9, 7.2) > gun0                     # 銃声は強くなった
-    assert 0 < _sum(s, 10, 18) < rain0                  # 長く続く音（この見本の雨の音）は弱くなった
+    assert _sum(s, 10, 18) > 0                          # 相談で触れた長く続く音（この見本の雨の音）は、弱く入る
 
 
 def test_rain_condition_works_on_rain_found_in_the_picture(vision_sample):
     base = _gen_with(vision_sample, None)
-    rain0 = _sum(base, 12, 18)
-    assert rain0 > 0
+    assert _sum(base, 12, 18) == 0  # 雨（環境）は、既定では振動させない
     s = _gen_with(vision_sample, "雨: 弱く")
-    assert 0 < _sum(s, 12, 18) < rain0
+    assert _sum(s, 12, 18) > 0      # 相談で雨に触れたら、弱く入る
 
 
 def test_pasted_text_turns_on_detect_only_vibration(vision_sample):
@@ -447,3 +447,67 @@ def test_delete_analysis_removes_analysis_and_script_then_analyzes_from_scratch(
     _wait(app, lambda: (w._analysis_ready() and not w._analysing()) or errors)
     assert calls and not errors and w.btn_consult.isVisible()
     w.close()
+
+
+def test_script_vibration_is_half_as_strong_and_only_clear_events(sample, monkeypatch):
+    """v1.6.6: 振動の強さは全体に今までの半分。はっきりした出来事だけを台本に入れる。"""
+    full = dict(generator.SCRIPT_RULES, intensity_scale=1.0)
+    monkeypatch.setattr(generator, "SCRIPT_RULES", full)
+    before = generator.generate(MediaSource.open(sample))
+    monkeypatch.setattr(generator, "SCRIPT_RULES", dict(full, intensity_scale=0.5))
+    now = generator.generate(MediaSource.open(sample))
+    a, b = sum(e.intensity for e in before.events), sum(e.intensity for e in now.events)
+    assert 0.4 * a <= b <= 0.6 * a  # 全体に半分
+    assert max(e.intensity for e in now.events) <= 50
+    assert generator.SCRIPT_RULES["intensity_scale"] == 0.5
+    rules = generator.script_rules()
+    clear = generator.is_clear_event
+    assert clear({"kind": "low", "level": 0.9}, rules)                  # 大きな音
+    assert not clear({"kind": "low", "level": 0.3}, rules)              # 弱い音
+    assert clear({"kind": "peaks", "level": 0.3, "sharp": 0.9}, rules)  # 鋭い衝撃（銃声）
+    assert not clear({"kind": "peak", "level": 0.3, "sharp": 0.1}, rules)
+    assert clear({"kind": "thunder", "level": 0.2}, rules) and clear({"kind": "approach", "level": 0.2}, rules)
+    assert clear({"kind": "low", "level": 0.3, "visual": "flash"}, rules)  # 爆発（光と爆音）
+    for k in ("rain", "flicker", "flash", "quiet"):
+        assert not clear({"kind": k, "level": 0.9}, rules), k             # 環境・光だけ
+    assert not clear({"kind": "sustain", "level": 0.5}, rules)            # ただの環境音
+    cond = conditions.parse("雨: 弱く")
+    assert clear({"kind": "rain", "level": 0.1}, rules, cond)              # 相談で触れた種類は入れる
+    assert not clear({"kind": "rain", "level": 0.1}, rules, conditions.parse("雨: なし"))
+
+
+def test_no_vibration_while_the_picture_is_still_like_an_opening_title(title_then_action_sample):
+    """v1.6.6: 映像が止まっている場面（タイトル・ロゴ）は、大きな音があっても振動させない。映像が動き出したら振動させる。"""
+    from cinemavibe.logbus import log
+
+    src = MediaSource.open(title_then_action_sample)
+    res = generator.run_analysis(src)
+    assert res["video_activity"] and res["video_activity"]["step"] == 0.5
+    assert any(s["kind"] == "low" and abs(s["start"] - 3.0) < 0.2 for s in res["scenes"])  # 解析では見つける
+    s = generator.generate(src, analysis_result=res)
+    assert not [e for e in s.events if e.start < 4.5]          # タイトルの間の大きな音では振動しない
+    assert [e for e in s.events if 5.9 <= e.start <= 7.2]       # 映像が動いている所の銃声は振動する
+    assert "video=yes" in log.records_text()
+
+
+def test_scene_weight_uses_picture_and_sound():
+    from cinemavibe import video_activity
+
+    rules = generator.script_rules()
+
+    def act(values):
+        return video_activity.Activity({"step": 0.5, "motion": values})
+
+    loud = {"kind": "low", "start": 1.0, "end": 1.5, "level": 0.9}
+    assert generator.scene_weight(loud, rules, activity=act([0.0] * 10)) == 0.0         # 止まった映像
+    assert generator.scene_weight(loud, rules, activity=act([0.008] * 10)) == 0.5       # 静かな映像: 弱める
+    assert generator.scene_weight(loud, rules, activity=act([0.03] * 10)) == 1.0        # 動いている映像
+    music = {"kind": "sustain", "start": 1.0, "end": 4.0, "level": 0.95}
+    assert generator.scene_weight(music, rules, activity=act([0.008] * 10)) == 0.0      # 映像が静かで音だけ続く
+    mid = {"kind": "low", "start": 1.0, "end": 1.5, "level": 0.5}
+    assert generator.scene_weight(mid, rules, activity=act([0.01] * 10)) == 0.0         # そこそこの音だけ
+    assert generator.scene_weight(mid, rules, activity=act([0.01, 0.01, 0.2] + [0.01] * 7)) == 1.0  # 映像の大きな変化と重なる
+    thunder = {"kind": "thunder", "start": 1.0, "end": 2.0, "level": 0.2}
+    assert generator.scene_weight(thunder, rules, activity=act([0.0] * 10)) == 1.0      # 映像で分かる出来事
+    assert generator.scene_weight(loud, rules, activity=None) == 1.0                    # 映像の無いファイルは音だけで判断
+    assert generator.scene_weight(loud, rules, cond=conditions.parse("爆発: 弱く"), activity=act([0.0] * 10)) == 1.0

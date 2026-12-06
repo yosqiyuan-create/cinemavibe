@@ -24,6 +24,7 @@ from ..media import bitmap_subs
 from ..media.subtitles import SubtitleTrack, load_srt, parse_srt
 from ..playback import TEST_SECONDS, HapticEngine, MediaClock, test_pattern
 from ..script_format import Script
+from .audio_boost import MAX_VOLUME, AudioBooster
 from .dialogs import ConsultDialog, FocusGuideDialog, MovieDialog
 from .prompt_panel import PromptPanel
 from .errors import env_info, set_error_sink, show_error, show_exception, show_notice
@@ -120,6 +121,7 @@ class MainWindow(QMainWindow):
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
+        self.booster = AudioBooster(self.player, self.audio, self)  # 100% を超える音量（増幅）
         self.video = VideoView(self.toggle_fullscreen)
         self.player.setVideoOutput(self.video.item)
         self.player.positionChanged.connect(self._on_position)
@@ -226,10 +228,10 @@ class MainWindow(QMainWindow):
         self.seek.sliderReleased.connect(lambda: self._seek_to(self.seek.value()))
         self.lbl_time = QLabel("0:00:00 / 0:00:00")
         self.vol = QSlider(Qt.Horizontal)
-        self.vol.setRange(0, 100)
+        self.vol.setRange(0, int(MAX_VOLUME * 100))  # 100 を超えると増幅する（大きな音は割れることがある）
         self.vol.setValue(80)
-        self.vol.setMaximumWidth(110)
-        self.vol.setToolTip("音量")
+        self.vol.setMaximumWidth(150)
+        self.vol.setToolTip("音量（100 を超えると増幅します。最大 200）")
         self.vol.valueChanged.connect(self._volume_changed)
         self.btn_full = QPushButton("全画面")
         self.btn_full.clicked.connect(self.toggle_fullscreen)
@@ -447,10 +449,11 @@ class MainWindow(QMainWindow):
 
     def _load_settings(self):
         self.vol.setValue(int(self.settings.value("volume", 80)))
-        self.audio.setVolume(self.vol.value() / 100)
+        self.booster.set_volume(self.vol.value() / 100)
 
     def _volume_changed(self, v: int):
-        self.audio.setVolume(v / 100)
+        self.booster.set_volume(v / 100)
+        self.vol.setToolTip(f"音量 {v}%（100 を超えると増幅します。最大 200）")
         self.settings.setValue("volume", v)
 
     def _startup_checks(self):
@@ -1166,6 +1169,7 @@ class MainWindow(QMainWindow):
                 w.cancel()
                 w.wait(2000)
             self.player.stop()
+            self.booster.close()
             self.engine.stop()
             self.movie_dialog.close()
             self.consult_dialog.close()
