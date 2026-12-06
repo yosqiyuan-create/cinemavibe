@@ -6,7 +6,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
-from cinemavibe import conditions, datastore, generator, records  # noqa: E402
+from cinemavibe import claude_prompt, conditions, datastore, generator, records  # noqa: E402
 from cinemavibe.media.source import MediaSource  # noqa: E402
 
 
@@ -137,9 +137,11 @@ def test_analyze_only_then_consult_and_script(app, sample, monkeypatch):
     c = w.consult_dialog
     assert c.isVisible()
     assert [b.text() for b in c.findChildren(QtWidgets.QPushButton)] == ["閉じる", "台本を作る"]
-    labels = [x.text() for x in c.findChildren(QtWidgets.QLabel)]
-    assert any(t.startswith("Claudeへの相談") for t in labels) and not any("プロンプト" in t for t in labels)
-    assert c.prompt.isReadOnly() and "条件を決めてください" in c.prompt.toPlainText() and "箇所" in c.prompt.toPlainText()
+    # 残すのは相談文の欄・「台本を作る」・「閉じる」だけ（Claude への相談の文は出さない）
+    assert c.findChildren(QtWidgets.QPlainTextEdit) == [c.consult] and not c.consult.isReadOnly()
+    assert not [x for x in c.findChildren(QtWidgets.QLabel) if x.isVisibleTo(c)]
+    assert not hasattr(c, "prompt")
+    assert w.source.display in c.windowTitle()
     assert c.consult.toPlainText() == ""
     # 「閉じる」: 台本は作らない。貼った相談文は記録する
     c.consult.setPlainText("爆発の場面は振動なしで、雨は弱くしましょう。")
@@ -265,7 +267,7 @@ def test_prompt_area_is_inside_the_main_screen_with_only_text_and_copy(app, samp
     assert not japanese, japanese  # 日本語の説明文は作って出さない（「終了」だけ）
     assert "At least one output file must be specified" not in p.full_text()  # 映画を調べる ffmpeg は正しく呼ぶ
     assert "exit code 1" not in lines and "exit code 0" in lines
-    text = w.consult_dialog.prompt.toPlainText()  # Claude への相談の文は「相談と台本」の窓に出す
+    text = claude_prompt.build_consult(w.prompt_movie())  # Claude への相談の文（もう窓には出さない）
     assert "条件を決めてください" not in p.full_text()  # ログ欄には出さない
     assert "条件を決めてください" in text  # 普通の文章
     src = MediaSource.open(sample)

@@ -668,8 +668,7 @@ class MainWindow(QMainWindow):
         if not self.source or not self._analysis_ready():
             return
         prev = records.find_consultation(self.cid, self.source.file_name)
-        self.consult_dialog.set_movie(self.source.display, claude_prompt.build_consult(self.prompt_movie()),
-                                      str((prev or {}).get("conditions", "")))
+        self.consult_dialog.set_movie(self.source.display, str((prev or {}).get("conditions", "")))
         self.consult_dialog.open_front()
 
     def _consult_dialog_closed(self, _result=None):
@@ -1127,8 +1126,6 @@ class MainWindow(QMainWindow):
         else:
             text = claude_prompt.build_consult(self.prompt_movie())
             self.prompt_panel.show_prompt(text)
-            if hasattr(self, "consult_dialog"):
-                self.consult_dialog.set_prompt(text)  # Claude への相談の文は「相談と台本」の窓に出す
 
     def _on_error(self, title: str, full: str) -> bool:
         """エラーの全文を「プロンプト」の場所に出す。見えない時（全画面・窓が隠れている）は False（エラー窓で出す）。"""

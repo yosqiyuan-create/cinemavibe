@@ -134,7 +134,7 @@ class MovieDialog(QDialog):
 
 
 class ConsultDialog(QDialog):
-    """「相談と台本」の窓: Claude への相談（解析の数が入った文。読むだけ）・相談文の欄・「台本を作る」「閉じる」。
+    """「相談と台本」の窓: 相談文の欄・「台本を作る」「閉じる」だけ（映画の名前は窓の題名に出す）。
 
     「台本を作る」を押すと窓を閉じてメイン画面に戻り、保持した解析結果から台本を作る。「閉じる」は台本を作らずに閉じる。
     どちらで閉じても、貼った相談文はその映画の相談記録になる（台本を作る時に conditions.py が言葉を読んで反映する）。"""
@@ -142,21 +142,11 @@ class ConsultDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("相談と台本")
-        self.resize(680, 620)
+        self.resize(680, 520)
         self.make_requested = False  # 「台本を作る」で閉じたか
         lay = QVBoxLayout(self)
-        self.movie_label = QLabel("")
-        self.movie_label.setStyleSheet("font-weight: bold; font-size: 15px;")
-        self.movie_label.setWordWrap(True)
-        lay.addWidget(self.movie_label)
-        lay.addWidget(QLabel("Claudeへの相談（選んで ⌘C でコピーできます）"))
-        self.prompt = QPlainTextEdit()
-        self.prompt.setReadOnly(True)
-        self.prompt.setMaximumHeight(130)
-        lay.addWidget(self.prompt)
-        lay.addWidget(QLabel("相談文（Claude の返事を、ここに貼り付けてください）"))
         self.consult = QPlainTextEdit()
-        self.consult.setPlaceholderText("Claude の返事をここに貼り付けてください（無くても、解析だけで台本を作れます）")
+        self.consult.setPlaceholderText("相談文（Claude の返事）をここに貼り付けてください（無くても、解析だけで台本を作れます）")
         lay.addWidget(self.consult, 1)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -169,14 +159,9 @@ class ConsultDialog(QDialog):
         row.addWidget(self.btn_make)
         lay.addLayout(row)
 
-    def set_movie(self, name: str, prompt: str, consult: str):
-        self.movie_label.setText(name)
-        self.prompt.setPlainText(prompt)
+    def set_movie(self, name: str, consult: str):
+        self.setWindowTitle(f"相談と台本 — {name}" if name else "相談と台本")
         self.consult.setPlainText(consult)
-
-    def set_prompt(self, prompt: str):
-        if self.prompt.toPlainText() != prompt:
-            self.prompt.setPlainText(prompt)
 
     def consult_text(self) -> str:
         return self.consult.toPlainText().strip()
