@@ -262,7 +262,7 @@ def fuse(scenes: list[dict], atoms: dict, vf: np.ndarray, th: dict) -> tuple[lis
             boom = s["start"]
             s.update(kind="thunder", visual="thunder", start=round(tf, 3), peaks=[round(tf, 3), round(boom, 3)],
                      count=2, duration=round(s["end"] - tf, 3), flash_level=fl["jump"],
-                     thunder_delay=round(boom - tf, 3), source="音+映像")
+                     thunder_delay=round(boom - tf, 3), source="音+映像", time_base="mixed")
             summary["thunder"] += 1
             continue
         new.append(_scene("flash", tf, tf + 0.3, [{"t": tf}], min(1.0, fl["jump"] * 3), 0.0, "spike",
@@ -298,6 +298,10 @@ def fuse(scenes: list[dict], atoms: dict, vf: np.ndarray, th: dict) -> tuple[lis
     for a, b in fz.flicker():
         new.append(_scene("flicker", a, b, None, fz.level_at(a, b), 0.0, "flat", visual="flicker", source="映像"))
         summary["flicker"] += 1
+
+    # 映像から見つけた場面の時刻は映像の時刻（音と映像のズレを直す時に、ずらさない）
+    for s in new:
+        s["time_base"] = "video"
 
     # 5) 方向（瞬間的な出来事）
     out = scenes + new

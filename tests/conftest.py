@@ -45,3 +45,27 @@ def no_real_suit_connection(monkeypatch):
         raise ConnectionError("テストではつながない")
 
     monkeypatch.setattr(senders, "connect", refuse)
+
+
+@pytest.fixture(scope="session")
+def sync_late_sample(tmp_path_factory):
+    """閃光と爆音が 6 回。音が映像より 0.25 秒遅いファイル。"""
+    from make_sync_sample import main
+
+    return main(str(tmp_path_factory.mktemp("s") / "sync_late.mp4"), 0.25)
+
+
+@pytest.fixture(scope="session")
+def pgs_sample(tmp_path_factory):
+    """Blu-ray の画像字幕（PGS）入りの mkv。"""
+    from make_bitmap_sub_sample import main
+
+    return main(str(tmp_path_factory.mktemp("b") / "pgs.mkv"), "pgs")
+
+
+@pytest.fixture(scope="session")
+def dvdsub_sample(tmp_path_factory):
+    """DVD の画像字幕（VobSub / dvd_subtitle）入りの mkv。"""
+    from make_bitmap_sub_sample import main
+
+    return main(str(tmp_path_factory.mktemp("b") / "dvd.mkv"), "dvd")

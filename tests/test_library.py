@@ -100,5 +100,5 @@ def test_deleting_the_open_movies_script_from_the_main_window(app, sample, monke
     monkeypatch.setattr(dialogs.LibraryDialog, "exec", run)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
     w.show_library()
-    assert not path.exists() and w.script is None and w.btn_analyze.isEnabled()  # 台本なしに戻る
+    assert not path.exists() and w.script is None  # 台本なしに戻る
     w.close()

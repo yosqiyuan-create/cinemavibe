@@ -84,16 +84,24 @@ def test_make_script_shows_progress_stages(app, vision_sample, monkeypatch):
     orig = w.progress_row.update_progress
     monkeypatch.setattr(w.progress_row, "update_progress", lambda f, m: (seen.append((f, m)), orig(f, m)))
     w.start_analysis()
+    assert w.progress_row.running and "解析" in w.progress_row.stage_label.text()
+    _wait(app, lambda: (w._analysis_ready() and not w._analysing()) or errors)
+    assert not errors and w.script is None
+    stages = [m for _, m in seen]
+    assert any(m.startswith("見つかった場面: ") for m in stages)  # 検出の数は解析の途中に出る
+    for s in ("音の解析中", "場面を組み立てています", "映像の解析中", "音と映像を突き合わせています", "完了"):
+        assert s in stages, s
+    assert "シーンをパターンと照合中" not in stages  # 解析では台本は作らない
+    assert all(b >= a - 1e-9 for (a, _), (b, _) in zip(seen, seen[1:]))  # 全体として後戻りしない
+    assert not w.progress_row.running and w.progress_row.isHidden()
+    seen.clear()
+    w.start_script()
     assert w.progress_row.running and "台本作り" in w.progress_row.stage_label.text()
     _wait(app, lambda: w.script is not None or errors)
     assert not errors
     stages = [m for _, m in seen]
-    assert any(m.startswith("見つかった場面: ") for m in stages)  # 検出の数は台本作りの途中に出る
-    for s in ("音の解析中", "場面を組み立てています", "映像の解析中", "音と映像を突き合わせています",
-              "シーンをパターンと照合中", "完了"):
-        assert s in stages, s
-    assert all(b >= a - 1e-9 for (a, _), (b, _) in zip(seen, seen[1:]))  # 全体として後戻りしない
-    assert not w.progress_row.running and w.progress_row.isHidden()
+    assert "シーンをパターンと照合中" in stages and "完了" in stages
+    assert "音の解析中" not in stages and "映像の解析中" not in stages  # 台本作りで解析をやり直さない
     from cinemavibe.logbus import log
-    assert "台本作りにかかった時間" in log.text()  # ステータス欄は Player の知らせと入れ替わることがあるのでログで確かめる
+    assert "解析にかかった時間" in log.text() and "台本作りにかかった時間" in log.text()  # ステータス欄は Player の知らせと入れ替わることがあるのでログで確かめる
     w.close()

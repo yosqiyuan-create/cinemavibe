@@ -20,10 +20,11 @@ from ..devices import DEVICE_NAMES, Layout
 from ..logbus import log
 from ..media import ffmpeg_util
 from ..media.source import MediaSource
+from ..media import bitmap_subs
 from ..media.subtitles import SubtitleTrack, load_srt, parse_srt
 from ..playback import TEST_SECONDS, HapticEngine, MediaClock, test_pattern
 from ..script_format import Script
-from .dialogs import FocusGuideDialog, MovieDialog
+from .dialogs import ConsultDialog, FocusGuideDialog, MovieDialog
 from .prompt_panel import PromptPanel
 from .errors import env_info, set_error_sink, show_error, show_exception, show_notice
 from .progress_panel import ProgressPanel
@@ -98,6 +99,9 @@ class MainWindow(QMainWindow):
         self.iso_device = None
         self._loading = False
         self._srt: SubtitleTrack | None = None
+        self._sub_job = None       # 画像字幕を取り出している仕事（(映画の id, 字幕の番号)）
+        self._sub_worker = None
+        self._row_owner = ""       # 進み具合の欄を今使っている仕事（"sub" = 画像字幕の用意）
         self._stereo = "2d"  # 映画を開いた時にアプリが判別した 2D / 3D の並び（2d / sbs / tab）。この通りに出す
 
         self.clock = MediaClock()
@@ -145,7 +149,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ UI 構築
     def _build_ui(self):
-        """流れは「映画を開く →（設定の窓で音声・字幕・相談文）→ 台本を作る → 再生」だけ。判定は全部アプリがやる。"""
+        """流れは「映画を開く →（設定の窓で音声・字幕）→ 解析 →（相談と台本）台本を作る → 再生」だけ。判定は全部アプリがやる。"""
         central = QWidget()
         root = QVBoxLayout(central)
         self.header = QLabel(f"<b style='font-size:16px'>シネマバイブ</b> <span style='color:#888'>by Urushihara　v{__version__}</span>")
@@ -155,17 +159,18 @@ class MainWindow(QMainWindow):
         self.btn_open = QPushButton("映画を開く…")
         self.btn_open.clicked.connect(self.open_movie)
         self.btn_settings = QPushButton("映画の設定…")
-        self.btn_settings.setToolTip("音声・字幕・相談文の窓をもう一度開きます")
+        self.btn_settings.setToolTip("音声・字幕・解析の窓をもう一度開きます")
         self.btn_settings.setEnabled(False)  # 映画を開くまでは押せない
         self.btn_settings.clicked.connect(self.open_movie_settings)
-        self.btn_analyze = QPushButton("台本を作る")
-        self.btn_analyze.setEnabled(False)  # 映画を開くまでは押せない
-        self.btn_analyze.clicked.connect(self.start_analysis)
+        self.btn_consult = QPushButton("相談と台本")
+        self.btn_consult.setToolTip("Claude への相談の文・相談文の欄・「台本を作る」の窓を開きます（解析の後に出ます）")
+        self.btn_consult.clicked.connect(self.open_consult)
+        self.btn_consult.hide()  # 解析が終わるまでは出さない
         self.btn_library = QPushButton("台本ライブラリ…")
         self.btn_library.setToolTip("保存されている台本の一覧です。1 本ずつ削除できます")
         self.btn_library.clicked.connect(self.show_library)
         head.addStretch(1)
-        for b in (self.btn_open, self.btn_settings, self.btn_analyze):
+        for b in (self.btn_open, self.btn_settings, self.btn_consult):
             top.addWidget(b)
         top.addStretch(1)
         top.addWidget(self.btn_library)
@@ -178,7 +183,7 @@ class MainWindow(QMainWindow):
         self.lbl_files = QLabel("映画が選ばれていません（mp4 / mkv / mov / avi / ISO など）")
         self.lbl_files.setWordWrap(True)
         root.addWidget(self.lbl_files)
-        # 映画を開いた時に前に出す設定の窓（音声・字幕・相談文・台本を作る）。1 つだけ作って使い回す
+        # 映画を開いた時に前に出す設定の窓（音声・字幕・解析）。1 つだけ作って使い回す
         self.movie_dialog = MovieDialog(self)
         self.cmb_title, self.lbl_title = self.movie_dialog.cmb_title, self.movie_dialog.lbl_title
         self.cmb_audio, self.cmb_sub = self.movie_dialog.cmb_audio, self.movie_dialog.cmb_sub
@@ -186,6 +191,9 @@ class MainWindow(QMainWindow):
         self.cmb_audio.activated.connect(self._audio_chosen)
         self.cmb_sub.activated.connect(self._sub_chosen)
         self.movie_dialog.finished.connect(self._movie_dialog_closed)
+        # 解析の後に開く「相談と台本」の窓（Claude への相談・相談文・台本を作る）
+        self.consult_dialog = ConsultDialog(self)
+        self.consult_dialog.finished.connect(self._consult_dialog_closed)
         self.video.setMinimumHeight(280)
         # 映像の右に「プロンプト」の場所（状態・進み具合・全文・コピー。エラーの全文もここに出る）
         self.prompt_panel = PromptPanel(bus=log, log_dir=datastore.data_dir() / "logs")
@@ -273,8 +281,9 @@ class MainWindow(QMainWindow):
     def _begin_session(self):
         """再生を始めた時: 自動で全画面、カーソルを隠す、集中モードを入れる。"""
         self._session = True
-        if self.movie_dialog.isVisible():
-            self.movie_dialog.accept()  # 設定の窓は閉じる（決めて閉じると同じ）
+        for dlg in (self.movie_dialog, self.consult_dialog):
+            if dlg.isVisible():
+                dlg.accept()  # 窓は閉じる（「閉じる」と同じ。台本は作らない）
         try:
             auto_fs, focus = focus_mode.auto_fullscreen_enabled(), focus_mode.focus_enabled()
         except Exception as ex:  # noqa: BLE001
@@ -468,7 +477,8 @@ class MainWindow(QMainWindow):
         self._suit_warned = False
         self.set_script(None, None)
         self.subtrack = None
-        self.video.set_subtitle("")
+        self._cancel_sub_job()
+        self._clear_subtitle()
         log.info("映画", f"開きます: {path}")
         self.lbl_files.setText(f"調べています… {os.path.basename(path)}")
         self.prompt_panel.set_status("映画を調べています", "busy")
@@ -563,8 +573,11 @@ class MainWindow(QMainWindow):
     def _update_files_label(self):
         self.refresh_prompt()
         has_movie = bool(getattr(self, "source", None))
-        self.btn_analyze.setEnabled(has_movie and not self._analysing())  # 台本があっても作り直せる
         self.btn_settings.setEnabled(has_movie)
+        # 「相談と台本」は解析が終わったら出す（台本を作った後も残る。開き直して作り直せる）
+        ready = self._analysis_ready()
+        self.btn_consult.setVisible(ready)
+        self.btn_consult.setEnabled(ready and not self._analysing())
         if not self.source:
             return
         mv = self.source.display
@@ -573,15 +586,26 @@ class MainWindow(QMainWindow):
             sc = (f"台本あり → 再生できます（場面 {len(self.script.scenes)}・振動 {len(self.script.events)}: "
                   f"低音 {c['low']} / ピーク {c['peak']} / 長い音 {c['sustain']}）")
         elif self.script:
-            sc = "相談記録が台本より新しいので、「台本を作る」で条件を反映できます"
+            sc = "相談記録が台本より新しいので、「相談と台本」の「台本を作る」で条件を反映できます"
+        elif ready:
+            sc = "解析済み・台本なし → 「相談と台本」で台本を作ってください（相談文は任意）"
         else:
-            consult = records.find_consultation(self.cid, self.source.file_name)
-            sc = "台本なし → 「台本を作る」を押してください" + (
-                "（相談記録の条件を反映します）" if consult else "（映像と音の解析で作ります。相談記録は任意）")
+            sc = "解析も台本もまだ → 「映画の設定…」の「解析」を押してください"
         self.lbl_files.setText(f"映画: {mv}\n{sc}")
 
     def _analysing(self) -> bool:
-        return bool(getattr(self, "progress_row", None) and self.progress_row.running)
+        """解析・台本作りの最中か（画像字幕の用意は数えない。字幕の用意中でも「解析」は押せる）。"""
+        return bool(getattr(self, "progress_row", None) and self.progress_row.running
+                    and getattr(self, "_row_owner", "") != "sub")
+
+    def _analysis_ready(self) -> bool:
+        """今の映画・今の音声トラックの解析結果があるか（「解析」は 1 回だけ。結果は保持して使い回す）。"""
+        if not getattr(self, "source", None):
+            return False
+        return generator.load_analysis(self.source, self._audio_index()) is not None
+
+    def _audio_index(self) -> int:
+        return self.cmb_audio.currentData() or 0
 
     def _needs_script(self) -> bool:
         """「台本を作る」を勧めるか: 台本が無い時と、台本を作った後に相談記録を付けた時（作り直しはいつでもできる）。"""
@@ -600,8 +624,10 @@ class MainWindow(QMainWindow):
     def _idle_status(self):
         if not self.source:
             self.prompt_panel.set_status("待機中（「映画を開く…」で映画を選んでください）")
+        elif not self.script and not self._analysis_ready():
+            self.prompt_panel.set_status("待機中（「映画の設定…」の「解析」を押してください）")
         elif self._needs_script():
-            self.prompt_panel.set_status("待機中（「台本を作る」を押してください）")
+            self.prompt_panel.set_status("待機中（「相談と台本」で台本を作ってください）")
         else:
             self.prompt_panel.set_status("待機中（台本があります。再生できます）")
 
@@ -616,20 +642,33 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ 台本
     def open_movie_settings(self):
-        """設定の窓（音声・字幕・プロンプト・相談文・台本を作る）を前に出す。"""
+        """設定の窓（作品・音声・字幕・解析）を前に出す。"""
         if not self.source:
             return
-        prev = records.find_consultation(self.cid, self.source.file_name)
-        self.movie_dialog.set_movie(self.source.display, claude_prompt.build_consult(self.prompt_movie()),
-                                    str((prev or {}).get("conditions", "")))
+        self.movie_dialog.set_movie(self.source.display)
         self.movie_dialog.open_front()
 
     def _movie_dialog_closed(self, _result=None):
-        """設定の窓を閉じた時（「決めて閉じる」・「台本を作る」・窓を閉じる）: 相談文を記録して、メイン画面に戻る。"""
-        self._save_consultation(self.movie_dialog.consult_text())
-        if self.movie_dialog.make_requested:
-            self.movie_dialog.make_requested = False
+        """設定の窓を閉じた時: 「解析」で閉じたなら、メイン画面に戻って解析だけを行う。"""
+        if self.movie_dialog.analyze_requested:
+            self.movie_dialog.analyze_requested = False
             self.start_analysis()
+
+    def open_consult(self):
+        """「相談と台本」の窓（Claude への相談・相談文・台本を作る・閉じる）を前に出す。"""
+        if not self.source or not self._analysis_ready():
+            return
+        prev = records.find_consultation(self.cid, self.source.file_name)
+        self.consult_dialog.set_movie(self.source.display, claude_prompt.build_consult(self.prompt_movie()),
+                                      str((prev or {}).get("conditions", "")))
+        self.consult_dialog.open_front()
+
+    def _consult_dialog_closed(self, _result=None):
+        """「相談と台本」を閉じた時（「台本を作る」・「閉じる」・窓を閉じる）: 相談文を記録して、メイン画面に戻る。"""
+        self._save_consultation(self.consult_dialog.consult_text())
+        if self.consult_dialog.make_requested:
+            self.consult_dialog.make_requested = False
+            self.start_script()
 
     def _save_consultation(self, text: str):
         """相談文を、その映画の相談記録にする（前と同じ・空の時は何もしない）。"""
@@ -646,7 +685,7 @@ class MainWindow(QMainWindow):
         log.info("相談", f"相談記録を付けました: {self.source.display}")
         log.info("相談", "台本に反映する条件: " + (got or "（読み取れた条件はありません）"))
         self.statusBar().showMessage(
-            f"相談文を記録しました。反映する条件: {got or '（読み取れた条件はありません）'}。「台本を作る」で反映されます", 20000)
+            f"相談文を記録しました。反映する条件: {got or '（読み取れた条件はありません）'}。「相談と台本」の「台本を作る」で反映されます", 20000)
         self._error = None
         self._update_files_label()
         self._idle_status()
@@ -662,8 +701,8 @@ class MainWindow(QMainWindow):
         if self.script_path and Path(self.script_path).resolve() == Path(path).resolve():
             self.set_script(None, None)
             self._idle_status()
-            log.info("台本", "開いている映画の台本を削除したので、台本なしに戻しました（「台本を作る」で作り直せます）")
-            self.statusBar().showMessage("台本を削除しました（「台本を作る」で作り直せます）", 10000)
+            log.info("台本", "開いている映画の台本を削除したので、台本なしに戻しました（「相談と台本」で作り直せます）")
+            self.statusBar().showMessage("台本を削除しました（「相談と台本」で作り直せます）", 10000)
         else:
             self.statusBar().showMessage("台本を削除しました", 10000)
 
@@ -673,48 +712,90 @@ class MainWindow(QMainWindow):
         log.info("解析", "中断を指示しました（映像解析は途中まで保存し、次は続きから）")
 
     def start_analysis(self):
+        """解析（場面の検出と数）だけを行う。台本はまだ作らない。解析は 1 回だけで、結果は保持して使い回す。"""
         if not self.source:
             show_notice("先に映画を開いてください", "「映画を開く…」で映画ファイル（または ISO）を選んでください。", self)
             return
         if self._analysing():
             return
-        # 台本が既にあっても作り直して、ライブラリの台本を置き換える
-        if self.script:
-            log.info("台本", "今の台本を作り直して置き換えます")
-        src, pr = self.source, self.probe
-        audio = self.cmb_audio.currentData() or 0
-        self.btn_analyze.setEnabled(False)
-        self.progress_row.start("台本作り", "映画を調べています")
-        self.prompt_panel.set_status("台本を作っています（映画を調べています）", "busy")
+        src, pr, audio = self.source, self.probe, self._audio_index()
+        if generator.load_analysis(src, audio) is not None:
+            log.info("解析", "この映画・この音声は解析済みです（保持した結果を使い、解析はやり直しません）")
+            self.prompt_panel.set_status("終了（解析済みです。「相談と台本」で台本を作れます）", "done")
+            self._update_files_label()
+            return
+        self._row_owner = "job"
+        self.progress_row.start("解析", "映画を調べています")
+        self.prompt_panel.set_status("解析しています（映画を調べています）", "busy")
+        self._update_files_label()
 
         def job(w):
-            return generator.generate(src, audio, "general", w.report, lambda: w._cancel, probe_result=pr)
+            return generator.run_analysis(src, audio, w.report, lambda: w._cancel, probe_result=pr)
 
-        w = self._run(job, "台本作り（音声・映像の解析）に失敗しました", self._analysis_done, self._analysis_failed)
+        w = self._run(job, "解析（音声・映像）に失敗しました", self._analysis_done, self._job_failed)
         w.progress.connect(self.progress_row.update_progress)
-        w.progress.connect(self._analysis_progress)
+        w.progress.connect(lambda f, m: self._job_progress("解析しています", f, m))
 
-    def _analysis_progress(self, fraction: float, stage: str):
+    def start_script(self):
+        """保持した解析結果から台本を作る（解析はやり直さない）。台本が既にあれば作り直して置き換える。"""
+        if not self.source:
+            show_notice("先に映画を開いてください", "「映画を開く…」で映画ファイル（または ISO）を選んでください。", self)
+            return
+        if self._analysing():
+            return
+        src, pr, audio = self.source, self.probe, self._audio_index()
+        res = generator.load_analysis(src, audio)
+        if res is None:
+            show_notice("先に解析してください", "「映画の設定…」の「解析」を押してから、台本を作ってください。", self)
+            return
+        if self.script:
+            log.info("台本", "今の台本を作り直して置き換えます")
+        self._row_owner = "job"
+        self.progress_row.start("台本作り", "台本を作っています")
+        self.prompt_panel.set_status("台本を作っています", "busy")
+        self._update_files_label()
+
+        def job(w):
+            return generator.generate(src, audio, "general", w.report, lambda: w._cancel, probe_result=pr,
+                                      analysis_result=res)
+
+        w = self._run(job, "台本作りに失敗しました", self._script_done, self._job_failed)
+        w.progress.connect(self.progress_row.update_progress)
+        w.progress.connect(lambda f, m: self._job_progress("台本を作っています", f, m))
+
+    def _job_progress(self, what: str, fraction: float, stage: str):
         if self.prompt_panel.status_kind == "busy":
             pct = min(99, int(round(fraction * 100)))
-            self.prompt_panel.set_status(f"台本を作っています（{stage}… {pct}%）", "busy")
+            self.prompt_panel.set_status(f"{what}（{stage}… {pct}%）", "busy")
 
-    def _analysis_done(self, script):
+    def _analysis_done(self, _res):
         self._error = None
         took = fmt_time(self.progress_row.elapsed())
+        self._row_owner = ""
+        self.progress_row.stop()
+        self._update_files_label()
+        self.prompt_panel.set_status(f"終了（解析ができました。「相談と台本」で台本を作れます。かかった時間 {took}）", "done")
+        log.info("解析", f"解析にかかった時間: {took}")
+        self.statusBar().showMessage(f"解析しました（かかった時間 {took}）。「相談と台本」で台本を作れます", 10000)
+
+    def _script_done(self, script):
+        self._error = None
+        took = fmt_time(self.progress_row.elapsed())
+        self._row_owner = ""
         self.progress_row.stop()
         self.set_script(script, generator.library_path(self.source))
         self.prompt_panel.set_status(f"終了（台本ができました。再生できます。かかった時間 {took}）", "done")
         log.info("変換", f"台本作りにかかった時間: {took}")
         self.statusBar().showMessage(f"台本を作りました（ライブラリに保存・かかった時間 {took}）", 10000)
 
-    def _analysis_failed(self, title, detail, ex):
+    def _job_failed(self, title, detail, ex):
+        self._row_owner = ""
         self.progress_row.stop()
         self._update_files_label()
         if ex.__class__.__name__ == "Cancelled":
-            self.prompt_panel.set_status("中断しました（もう一度「台本を作る」で続きから）")
+            self.prompt_panel.set_status("中断しました（もう一度「解析」で続きから）")
             log.info("変換", "中断しました（映像解析は途中まで保存。次は続きから）")
-            self.statusBar().showMessage("解析を中断しました（次は続きから）", 10000)
+            self.statusBar().showMessage("中断しました（次は続きから）", 10000)
             return
         show_error(title, detail, self)
 
@@ -737,6 +818,7 @@ class MainWindow(QMainWindow):
             self.player.setActiveAudioTrack(i)
         if self.cid and not self._loading:
             records.set_movie_pref(self.cid, audio_track=i)
+            self._update_files_label()  # 解析は音声ごと: 選び直した音声の解析が無ければ「相談と台本」は隠れる
         if self.script and self.script.audio_track.get("index", 0) != i:
             log.info("音声", "台本は別の音声トラックで作られています（振動は台本の通りに出します）")
 
@@ -753,7 +835,8 @@ class MainWindow(QMainWindow):
         if self.cid:
             records.set_movie_pref(self.cid, subtitle=list(data))
         self.subtrack = None
-        self.video.set_subtitle("")
+        self._cancel_sub_job()  # 前に選んだ画像字幕の用意は止める（終わっても使わない）
+        self._clear_subtitle()
         if kind == "none":
             return
         if kind == "srt":
@@ -761,9 +844,7 @@ class MainWindow(QMainWindow):
             return
         st = next((s for s in self.probe.subtitles() if s.type_index == idx), None)
         if st and st.bitmap:
-            show_notice("この字幕は画像字幕のため表示できません",
-                       f"{st.label()}\nDVD / Blu-ray の画像字幕（{st.codec}）は文字として取り出せないため、アプリ側で描画できません。\n"
-                       "同じ映画の字幕ファイル（SRT）があれば、字幕の「字幕ファイル（SRT）を読む…」で読み込んでください。", self)
+            self._load_bitmap_subtitle(st)
             return
         src = self.source
 
@@ -775,6 +856,74 @@ class MainWindow(QMainWindow):
             log.info("字幕", f"字幕トラックを読み込みました: {st.label() if st else idx}（{len(cues)} 件）")
 
         self._run(job, "字幕トラックを読み込めませんでした", ok, lambda t, d, ex: show_error(t, d, self))
+
+    def _cancel_sub_job(self):
+        self._sub_job = None
+        w, self._sub_worker = self._sub_worker, None
+        if w is not None:
+            w.cancel()
+        if self._row_owner == "sub":
+            self._row_owner = ""
+            self.progress_row.stop()
+
+    def _clear_subtitle(self):
+        self.video.set_subtitle("")
+        self.video.set_subtitle_image(None)
+
+    def _load_bitmap_subtitle(self, st):
+        """画像字幕（PGS / VobSub）の画像と時刻を取り出して、画像のまま重ねて出す。
+        時間がかかる時は進み具合をログ欄の上に出す。失敗したらエラーの全文をログ欄に出して、字幕なしにする。"""
+        src, pr, idx = self.source, self.probe, st.type_index
+        job_id = (self.cid, idx)
+        self._sub_job = job_id
+        own_row = not self.progress_row.running  # 解析・台本作りの最中は、そちらの進み具合を優先
+        if own_row:
+            self._row_owner = "sub"
+            self.progress_row.start("字幕の用意", "画像字幕を取り出しています")
+
+        def job(w):
+            return bitmap_subs.extract(src, idx, st.codec, pr.duration, (pr.width, pr.height), w.report,
+                                       lambda: w._cancel)
+
+        def release_row():
+            if self._row_owner == "sub":
+                self._row_owner = ""
+                self.progress_row.stop()
+
+        def ok(cues):
+            if self._sub_job != job_id:  # 別の字幕・別の映画に変わった
+                return
+            release_row()
+            self._sub_job, self._sub_worker = None, None
+            self.subtrack = bitmap_subs.BitmapTrack(cues, st.label())
+            log.info("字幕", f"画像字幕を読み込みました: {st.label()}（{len(cues)} 枚）")
+            self.statusBar().showMessage(f"画像字幕を出します: {st.label()}（{len(cues)} 枚）", 10000)
+
+        def ng(title, detail, ex):
+            if self._sub_job != job_id:
+                return
+            release_row()
+            self._sub_job, self._sub_worker = None, None
+            if ex.__class__.__name__ == "Cancelled":
+                log.info("字幕", "画像字幕の用意を中断しました（字幕なしで再生します）")
+            else:
+                log.record((detail or "").rstrip() or title, "error")  # エラーの全文をログ欄に
+                log.error("字幕", f"{title}（字幕なしで再生します）")
+                self.statusBar().showMessage(f"{title}。字幕なしで再生します（エラーの全文はログ欄にあります）", 20000)
+            self.subtrack = None
+            self._clear_subtitle()
+            i = find_data(self.cmb_sub, ("none", -1))
+            if i >= 0:  # 字幕なしに戻す（次に開いた時も失敗し続けないように）
+                self.cmb_sub.setCurrentIndex(i)
+                self._sub_index = i
+                if self.cid:
+                    records.set_movie_pref(self.cid, subtitle=["none", -1])
+
+        w = self._run(job, "画像字幕を取り出せませんでした", ok, ng)
+        self._sub_worker = w
+        if own_row:
+            w.progress.connect(lambda f, m: self.progress_row.update_progress(f, m)
+                               if self._row_owner == "sub" else None)
 
     def open_srt(self):
         start = os.path.dirname(self.source.path) if self.source else str(Path.home())
@@ -822,7 +971,11 @@ class MainWindow(QMainWindow):
         if conn != self.lbl_conn.text():
             self.lbl_conn.setText(conn)
         if self.subtrack is not None and self.source:
-            self.video.set_subtitle(self.subtrack.text_at(self.player.position() / 1000.0))
+            t = self.player.position() / 1000.0
+            if isinstance(self.subtrack, bitmap_subs.BitmapTrack):
+                self.video.set_subtitle_image(self.subtrack.cue_at(t))
+            else:
+                self.video.set_subtitle(self.subtrack.text_at(t))
 
     def _on_state(self, state):
         playing = state == QMediaPlayer.PlayingState
@@ -939,8 +1092,8 @@ class MainWindow(QMainWindow):
         else:
             text = claude_prompt.build_consult(self.prompt_movie())
             self.prompt_panel.show_prompt(text)
-            if hasattr(self, "movie_dialog"):
-                self.movie_dialog.set_prompt(text)  # プロンプトは設定の窓に出す
+            if hasattr(self, "consult_dialog"):
+                self.consult_dialog.set_prompt(text)  # Claude への相談の文は「相談と台本」の窓に出す
 
     def _on_error(self, title: str, full: str) -> bool:
         """エラーの全文を「プロンプト」の場所に出す。見えない時（全画面・窓が隠れている）は False（エラー窓で出す）。"""
@@ -983,6 +1136,7 @@ class MainWindow(QMainWindow):
             self.player.stop()
             self.engine.stop()
             self.movie_dialog.close()
+            self.consult_dialog.close()
             self.prompt_panel.close_log()
             set_error_sink(None)
         finally:

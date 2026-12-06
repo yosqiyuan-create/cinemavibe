@@ -77,9 +77,9 @@ def test_detections_show_while_making_the_script_and_in_the_prompt(app, vision_s
     states = []
     orig = w.prompt_panel.set_status
     monkeypatch.setattr(w.prompt_panel, "set_status", lambda t, k="idle": (states.append(t), orig(t, k)))
-    w.start_analysis()
-    _wait(app, lambda: w.script is not None or errors)
-    assert not errors
+    w.start_analysis()  # 解析だけ（台本は作らない）
+    _wait(app, lambda: (w._analysis_ready() and not w._analysing()) or errors)
+    assert not errors and w.script is None
     found = [t for t in states if "見つかった場面" in t]
     assert found and "雨の場面 1 箇所" in found[0] and "雷らしき場面 1 箇所" in found[0]
     assert "雨 1箇所" in w.prompt_panel.last_block() and "雷 1箇所" in w.prompt_panel.last_block()
@@ -206,8 +206,10 @@ def test_make_script_without_consultation_from_the_window(app, sample, monkeypat
     w = main_window.MainWindow()
     w.load_movie(sample)
     _wait(app, lambda: w.source is not None and w.probe is not None)
-    assert "相談記録は任意" in w.lbl_files.text()
+    assert "「解析」を押してください" in w.lbl_files.text()
     w.start_analysis()
+    _wait(app, lambda: (w._analysis_ready() and not w._analysing()) or errors)
+    w.start_script()
     _wait(app, lambda: w.script is not None or errors)
     assert not errors and not asked
     assert w.script.events

@@ -8,7 +8,7 @@ import json
 import random
 from typing import Callable, Optional
 
-from . import analysis, conditions, datastore, records, thinning, vision
+from . import analysis, av_sync, conditions, datastore, records, thinning, vision
 from .devices import Layout
 from .logbus import log
 from .media import ffmpeg_util
@@ -98,10 +98,20 @@ def analyze(source: MediaSource, audio_index: int, th: dict, pr, progress, shoul
         progress(0.91, "音と映像を突き合わせています")
         scenes, summary = vision.fuse(scenes, atoms, vf, th)
         summary["video"] = True
+        # 映画ファイル自体の音と映像のズレ（同じ出来事の、音と映像の時刻の差）。直すのは台本を作る時
+        summary["av_sync"] = av_sync.measure(atoms, vf, th)
         log.info("変換", "映像との突き合わせ: " + vision.summary_text(summary))
         progress(0.92, "見つかった場面: " + vision.summary_text(summary))  # 検出の数は台本作りの途中で見せる
     else:
         log.info("変換", "映像解析は使いません（音だけの解析）")
+        summary["av_sync"] = av_sync.estimate([], [], th)  # 比べる映像が無い → ズレ無し
+    sync = summary["av_sync"]
+    log.record(av_sync.record_line(sync))
+    m = sync.get("measured")
+    log.info("解析", "音と映像のズレ: " + (
+        "比べられる出来事が無い・足りない・揃わないので、ズレ無しとします" if m is None else
+        f"{m:+.3f} 秒（音が映像より{'遅い' if m > 0 else '早い'}）。"
+        + ("台本を作る時に直します" if sync.get("applied") else "誤差の範囲なので直しません")))
     summary.update(created=_dt.datetime.now().isoformat(timespec="seconds"), audio_index=audio_index,
                    scenes=len(scenes))
     p = summary_path(source.content_id())
@@ -118,6 +128,69 @@ def preview(source: MediaSource, audio_index: int = 0, progress=None, should_can
     _, _, summary = analyze(source, audio_index, dict(pdata.get("thresholds", {})), pr, prog, should_cancel)
     prog(1.0, "完了")
     return summary
+
+
+# ---------------------------------------------------------------- 解析だけ（台本はまだ作らない）
+ANALYSIS_FORMAT = 2  # 2: 音と映像のズレ（av_sync）を測って入れる（前の形の結果は解析し直す）
+
+
+def analysis_path(cid: str):
+    return _cache_dir() / f"{cid[:16]}_analysis.json"
+
+
+def thresholds(preset_id: str = "general") -> dict:
+    pdata = datastore.load("patterns.json")
+    preset = load_preset(preset_id)
+    return dict(pdata.get("thresholds", {}), **preset.get("rules", {}).get("thresholds", {}))
+
+
+def _plain(o):
+    """JSON にできない数（numpy など）を、ふつうの数にする。"""
+    if hasattr(o, "item"):
+        return o.item()
+    if hasattr(o, "tolist"):
+        return o.tolist()
+    raise TypeError(f"JSON にできません: {type(o).__name__}")
+
+
+def run_analysis(source: MediaSource, audio_index: int = 0, progress=None, should_cancel=None, probe_result=None,
+                 use_video: bool | None = None) -> dict:
+    """解析（場面の検出と数）だけを行い、結果を保存する。台本は作らない。
+    後の generate はこの結果を使い、解析をやり直さない。"""
+    prog = progress or (lambda f, m: None)
+    th = thresholds()
+    pr = probe_result or ffmpeg_util.probe(source)
+    log.info("解析", f"開始: {source.display}（音声トラック {audio_index + 1}）")
+    scenes, _, summary = analyze(source, audio_index, th, pr, prog, should_cancel, use_video)
+    res = {"format": ANALYSIS_FORMAT, "audio_index": audio_index, "params": analysis.PARAMS, "thresholds": th, "scenes": scenes,
+           "summary": summary, "created": _dt.datetime.now().isoformat(timespec="seconds")}
+    p = analysis_path(source.content_id())
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(res, ensure_ascii=False, default=_plain), encoding="utf-8")
+    tmp.replace(p)
+    log.info("解析", f"完了: 場面 {len(scenes)} 個（台本はまだ作っていません）→ {p.name}")
+    prog(1.0, "完了")
+    return load_analysis(source, audio_index) or res
+
+
+def load_analysis(source: MediaSource, audio_index: int | None = None) -> dict | None:
+    """保存した解析結果（無い・音声トラックが違う・解析の設定が変わった時は None）。毎回新しく読むので、使っても壊れない。"""
+    p = analysis_path(source.content_id())
+    if not p.exists():
+        return None
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    if audio_index is not None and d.get("audio_index") != audio_index:
+        return None
+    if d.get("format") != ANALYSIS_FORMAT:
+        return None
+    if json.dumps(d.get("params"), sort_keys=True) != json.dumps(json.loads(json.dumps(analysis.PARAMS)), sort_keys=True):
+        return None
+    if not isinstance(d.get("scenes"), list):
+        return None
+    return d
 
 
 def library_path(source: MediaSource):
@@ -187,8 +260,9 @@ def apply_horror(events: list[Event], scenes: list[dict], rules: dict) -> list[E
 def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "general",
              progress: Optional[Callable[[float, str], None]] = None,
              should_cancel: Optional[Callable[[], bool]] = None,
-             probe_result=None, use_video: bool | None = None) -> Script:
-    """台本を作る。相談記録は必須ではない: 無ければ映像解析と音の解析だけで作り、
+             probe_result=None, use_video: bool | None = None, analysis_result: dict | None = None) -> Script:
+    """台本を作る。analysis_result（run_analysis の結果）を渡すと、解析はやり直さずにそれを使う。
+    相談記録は必須ではない: 無ければ映像解析と音の解析だけで作り、
     あればその条件（貼り付けた文章から読み取った強さ・なし・振動させる）を足して作る。
     ジャンルは選ばない（いつも汎用。前の版の相談記録に残るジャンルも使わない）。"""
     prog = progress or (lambda f, m: None)
@@ -213,7 +287,19 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
     pr = probe_result or ffmpeg_util.probe(source)
     audio = pr.audio()
     lang = audio[audio_index].language if audio_index < len(audio) else ""
-    scenes, atoms, summary = analyze(source, audio_index, th, pr, prog, should_cancel, use_video)
+    if analysis_result is not None:
+        # 解析は済んでいる（「解析」で 1 回だけ行い、保存した結果）。やり直さない
+        scenes, summary = analysis_result["scenes"], analysis_result.get("summary") or {}
+        th = dict(analysis_result.get("thresholds") or th)
+        log.info("変換", f"保持した解析結果（{analysis_result.get('created', '')}）から台本を作ります（解析はやり直しません）")
+    else:
+        scenes, atoms, summary = analyze(source, audio_index, th, pr, prog, should_cancel, use_video)
+    # 映画ファイル自体の音と映像のズレを直す（解析で測った量だけ、音から取った時刻をずらす。誤差の範囲・測れない時は 0）
+    offset = float((summary.get("av_sync") or {}).get("offset") or 0.0)
+    if offset:
+        scenes = av_sync.shift_scenes(scenes, offset)
+        log.record(f"av_sync: shift_audio_events={-offset:+.3f}s")
+        log.info("変換", f"音と映像のズレ {offset:+.3f} 秒を直して、振動を映像に合わせます")
     prog(0.93, "シーンをパターンと照合中")
 
     # 判断記録: 外れが多いパターンは慎重に（今回は使わない）

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QIODevice, QRectF, QSizeF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QPainter, QTransform
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap, QTransform
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView, QLabel,
                                QSizePolicy)
@@ -80,6 +80,14 @@ class VideoView(QGraphicsView):
         self.sub.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.sub.setStyleSheet("color: white; background: rgba(0,0,0,150); padding: 4px 12px; border-radius: 6px;")
         self.sub.hide()
+        # 画像字幕（Blu-ray の PGS・DVD の VobSub）は画像のまま重ねる
+        self.sub_img = QLabel(self.viewport())
+        self.sub_img.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.sub_img.setStyleSheet("background: transparent;")
+        self.sub_img.hide()
+        self._img_cue = None
+        self._img_pix: QPixmap | None = None
+        self._map = None             # 映像の元の画素 → 画面の位置 (ox, oy, sx, sy)
         self.visible_rect = QRectF()
         # 再生中はマウスカーソルを隠す（動かした時だけ一時的に出す）
         self.cursor_hide_ms = 2500
@@ -169,7 +177,63 @@ class VideoView(QGraphicsView):
         vis = QRectF(left, top, W, H).intersected(QRectF(0, 0, vw, vh))
         self.clip.setRect(vis)
         self.visible_rect = vis
+        self._map = (left - rx * sx, top - ry * sy, sx * iw / nw, sy * ih / nh)
         self._place_sub()
+        self._place_sub_image()
+
+    def set_subtitle_image(self, cue):
+        """画像字幕を出す（cue: bitmap_subs.BitmapCue。None で消す）。"""
+        if cue is None:
+            if self.sub_img.isVisible():
+                self.sub_img.hide()
+            self._img_cue = None
+            return
+        if cue is not self._img_cue:
+            self._img_cue = cue
+            data = cue.rgba()
+            img = QImage(data, cue.w, cue.h, cue.w * 4, QImage.Format_RGBA8888).copy()
+            self._img_pix = QPixmap.fromImage(img)
+            self._place_sub_image()
+        if not self.sub_img.isVisible():
+            self.sub.hide()
+            self.sub_img.show()
+
+    def _place_sub_image(self):
+        """画像字幕の置き場所。2D は字幕の画面上の位置のまま（映像に合わせて拡大・縮小）、
+        3D は文字の字幕と同じく、見えている映像の下の真ん中（安全な位置）。どちらも画面の内側に収める。"""
+        cue, pix = self._img_cue, self._img_pix
+        if cue is None or pix is None:
+            return
+        vw, vh = max(1, self.viewport().width()), max(1, self.viewport().height())
+        vis = self.visible_rect if not self.visible_rect.isEmpty() else QRectF(0, 0, vw, vh)
+        nw = self.native.width() or cue.canvas_w
+        nh = self.native.height() or cue.canvas_h
+        if self.stereo == "2d":
+            if self._map:
+                ox, oy, sx, sy = self._map
+                kx, ky = nw / max(1, cue.canvas_w), nh / max(1, cue.canvas_h)  # 字幕の画面 → 映像の元の画素
+            else:  # 映像の大きさがまだ分からない時は、字幕の画面を画面いっぱいに収めて置く
+                a = (self.dar or cue.canvas_w / max(1, cue.canvas_h))
+                H = min(vh, vw / a)
+                Wd = H * a
+                ox, oy = (vw - Wd) / 2, (vh - H) / 2
+                kx = ky = 1.0
+                sx, sy = Wd / max(1, cue.canvas_w), H / max(1, cue.canvas_h)
+            w, h = cue.w * kx * sx, cue.h * ky * sy
+            x, y = ox + cue.x * kx * sx, oy + cue.y * ky * sy
+        else:
+            k = vis.height() / max(1, cue.canvas_h)
+            w, h = cue.w * k, cue.h * k
+            x = (vw - w) / 2
+            y = min(vis.bottom(), vh) - vh * 0.06 - h
+        if w > vw * 0.96:  # 画面からはみ出す時は縮める
+            f = vw * 0.96 / w
+            w, h = w * f, h * f
+        x = max(0.0, min(x, vw - w))
+        y = max(0.0, min(y, vh - h))
+        W, H = max(1, int(round(w))), max(1, int(round(h)))
+        self.sub_img.setPixmap(pix.scaled(W, H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+        self.sub_img.setGeometry(int(round(x)), int(round(y)), W, H)
 
     def set_subtitle(self, text: str):
         if not text:

@@ -1,4 +1,4 @@
-"""映画の設定（音声・字幕・相談文・台本を作る）・集中モードの準備・台本ライブラリ（一覧と削除） の小窓。"""
+"""映画の設定（音声・字幕・解析）・相談と台本（Claude への相談・相談文・台本を作る）・集中モードの準備・台本ライブラリ の小窓。"""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
@@ -79,17 +79,16 @@ class LibraryDialog(QDialog):
 
 
 class MovieDialog(QDialog):
-    """映画を開いた時に前に出す設定の窓: 作品（ISO の時だけ）・音声・字幕・この映画のプロンプト・相談文の欄・「台本を作る」。
+    """映画を開いた時に前に出す窓（1 つ目の窓）: 作品（ISO の時だけ）・音声・字幕・「解析」だけ。
 
-    「台本を作る」を押した時と、「決めて閉じる」（窓を閉じる・Esc も同じ）の時は、窓を閉じてメイン画面に戻る。
-    相談文は閉じる時に、その映画の相談記録になる（台本を作る時に conditions.py が言葉を読んで反映する）。
-    この窓は 1 つだけ作って使い回す（メイン画面が音声・字幕の選択をここから読む）。"""
+    「解析」を押すと窓を閉じてメイン画面に戻り、解析（場面の検出と数）だけを行う（台本はまだ作らない）。
+    この窓は 1 つだけ作って使い回す（メイン画面が音声・字幕の選択をここから読む）。「映画の設定…」で開き直せる。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("映画の設定")
-        self.resize(680, 640)
-        self.make_requested = False  # 「台本を作る」で閉じたか
+        self.resize(560, 220)
+        self.analyze_requested = False  # 「解析」で閉じたか
         lay = QVBoxLayout(self)
         self.movie_label = QLabel("")
         self.movie_label.setStyleSheet("font-weight: bold; font-size: 15px;")
@@ -110,18 +109,58 @@ class MovieDialog(QDialog):
         lay.addLayout(grid)
         self.lbl_title.hide()
         self.cmb_title.hide()
-        lay.addWidget(QLabel("プロンプト（Claude に渡す文。選んで ⌘C でコピーできます）"))
+        lay.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.btn_analyze = QPushButton("解析")
+        self.btn_analyze.setDefault(True)
+        self.btn_analyze.clicked.connect(self._analyze)
+        row.addWidget(self.btn_analyze)
+        lay.addLayout(row)
+
+    def set_movie(self, name: str):
+        self.movie_label.setText(name)
+
+    def open_front(self):
+        """窓を前に出す。"""
+        self.analyze_requested = False
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _analyze(self):
+        self.analyze_requested = True
+        self.accept()
+
+
+class ConsultDialog(QDialog):
+    """「相談と台本」の窓: Claude への相談（解析の数が入った文。読むだけ）・相談文の欄・「台本を作る」「閉じる」。
+
+    「台本を作る」を押すと窓を閉じてメイン画面に戻り、保持した解析結果から台本を作る。「閉じる」は台本を作らずに閉じる。
+    どちらで閉じても、貼った相談文はその映画の相談記録になる（台本を作る時に conditions.py が言葉を読んで反映する）。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("相談と台本")
+        self.resize(680, 620)
+        self.make_requested = False  # 「台本を作る」で閉じたか
+        lay = QVBoxLayout(self)
+        self.movie_label = QLabel("")
+        self.movie_label.setStyleSheet("font-weight: bold; font-size: 15px;")
+        self.movie_label.setWordWrap(True)
+        lay.addWidget(self.movie_label)
+        lay.addWidget(QLabel("Claudeへの相談（選んで ⌘C でコピーできます）"))
         self.prompt = QPlainTextEdit()
         self.prompt.setReadOnly(True)
         self.prompt.setMaximumHeight(130)
         lay.addWidget(self.prompt)
-        lay.addWidget(QLabel("相談文（Claude から返ってきた文章を、ここに貼り付けてください）"))
+        lay.addWidget(QLabel("相談文（Claude の返事を、ここに貼り付けてください）"))
         self.consult = QPlainTextEdit()
-        self.consult.setPlaceholderText("相談の文章をここに貼り付けてください（無くても台本は作れます）")
+        self.consult.setPlaceholderText("Claude の返事をここに貼り付けてください（無くても、解析だけで台本を作れます）")
         lay.addWidget(self.consult, 1)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.btn_close = QPushButton("決めて閉じる")
+        self.btn_close = QPushButton("閉じる")
         self.btn_close.clicked.connect(self.accept)
         self.btn_make = QPushButton("台本を作る")
         self.btn_make.setDefault(True)
@@ -143,7 +182,6 @@ class MovieDialog(QDialog):
         return self.consult.toPlainText().strip()
 
     def open_front(self):
-        """窓を前に出す。"""
         self.make_requested = False
         self.show()
         self.raise_()
