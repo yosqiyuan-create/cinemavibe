@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "bhaptics-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/bhaptics/bhaptics-ios",
+      "state" : {
+        "revision" : "dbefb6fb89f6cdc7538f38b36bd93142a1ba97d2",
+        "version" : "1.0.1"
+      }
+    }
+  ],
+  "version" : 2
+}

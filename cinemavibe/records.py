@@ -143,7 +143,6 @@ def export_text(recs: list[dict]) -> str:
             f"- 記録 ID: {r.get('id', '')}",
             f"- 相談日: {r.get('date', '')}",
             f"- ファイル: {r.get('file', '')}",
-            f"- ジャンル: {r.get('preset', '')}",
             f"- 相談時のパターン集の版: {r.get('patterns_version', '')}",
             "- 見せ場:",
             *[f"    {ln}" for ln in (str(r.get("highlights", "")).strip() or "（記載なし）").splitlines()],
@@ -169,14 +168,19 @@ def _summary_text(sm: dict) -> str:
     return summary_text(sm) if sm.get("video") else f"音だけで解析（場面 {sm.get('scenes', 0)} 個）"
 
 
+def save_export(text: str, prefix: str = "相談の条件_未反映") -> Path:
+    """渡された文をそのまま（作り直さずに）データフォルダの exports/ に保存し、そのパスを返す。"""
+    out_dir = datastore.data_dir() / "exports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"{prefix}_{_dt.datetime.now():%Y%m%d-%H%M%S}.txt"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def export_pending(recs: list[dict] | None = None) -> Path:
     """未反映の条件をデータフォルダの exports/ にテキストで書き出し、そのパスを返す。"""
     recs = pending_consultations() if recs is None else recs
-    out_dir = datastore.data_dir() / "exports"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"相談の条件_未反映_{_dt.datetime.now():%Y%m%d-%H%M%S}.txt"
-    path.write_text(export_text(recs), encoding="utf-8")
-    return path
+    return save_export(export_text(recs))
 
 
 # ---------------------------------------------------------------- 好み記録

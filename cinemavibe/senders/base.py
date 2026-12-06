@@ -56,7 +56,7 @@ class NullSender(Sender):
 
     def connect(self) -> str:
         self._ok = True
-        return "送信なし（画面のベスト図だけで確認）"
+        return "送信なし（振動は送りません）"
 
     def send(self, frames):
         pass

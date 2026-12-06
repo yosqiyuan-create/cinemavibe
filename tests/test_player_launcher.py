@@ -74,3 +74,67 @@ def test_status_text():
     assert pl.status_text(pl.PlayerStatus(installed=True, running=True)) == "Player: 動いています"
     assert pl.status_text(pl.PlayerStatus(installed=True, running=False, path="/x")) == "Player: 動いていません"
     assert pl.status_text(pl.PlayerStatus(installed=False, running=False)) == "Player: 見つかりません"
+
+
+def test_mac_finds_the_real_player_name(tmp_path, monkeypatch):
+    """実際の Mac 版 Player は /Applications/bHapticsPlayer.app（名前に空白なし）。"""
+    assert "/Applications/bHapticsPlayer.app" in pl.MAC_APP_GLOBS
+    app = tmp_path / "bHapticsPlayer.app"
+    app.mkdir()
+    monkeypatch.setattr(pl.sys, "platform", "darwin")
+    monkeypatch.setattr(pl, "MAC_APP_GLOBS", [str(tmp_path / "bHaptics Player*.app"), str(tmp_path / "bHapticsPlayer.app")])
+    assert pl.find_player()[0] == str(app)
+
+
+def test_mac_falls_back_to_bundle_id(tmp_path, monkeypatch):
+    app = tmp_path / "どこか別の名前.app"
+    app.mkdir()
+
+    class R:
+        stdout = (str(app) + "\n").encode()
+
+    seen = []
+    monkeypatch.setattr(pl.sys, "platform", "darwin")
+    monkeypatch.setattr(pl, "MAC_APP_GLOBS", [str(tmp_path / "無い*.app")])
+    monkeypatch.setattr(pl.subprocess, "run", lambda args, **kw: seen.append(args) or R())
+    path, searched = pl.find_player()
+    assert path == str(app) and "com.bhaptics.player" in seen[0][1] and "Spotlight" in searched[-1]
+
+
+def test_os_check_wins_over_the_sdk(monkeypatch):
+    """Mac 版の SDK は動いている Player を「停止中・未インストール」と答えることがある → OS の確認を信じる。"""
+    monkeypatch.setattr(pl, "_running_by_process", lambda: True)
+    monkeypatch.setattr(pl, "find_player", lambda: ("/Applications/bHapticsPlayer.app", []))
+    sdk = []
+    monkeypatch.setattr(pl, "_sdk_call", lambda n, *a: sdk.append(n) or False)
+    st = pl.status()
+    assert st.running and st.installed and st.path == "/Applications/bHapticsPlayer.app"
+    assert not sdk  # OS で分かった時は SDK に聞かない
+
+
+def test_sdk_is_called_inside_an_event_loop(monkeypatch):
+    import asyncio
+    import types
+
+    def fake():
+        fut = asyncio.get_running_loop().create_future()  # ループの外だと「no running event loop」
+        fut.set_result(True)
+        return fut
+
+    monkeypatch.setattr(pl, "_sdk", lambda: types.SimpleNamespace(is_bhaptics_player_running=fake))
+    assert pl._sdk_call("is_bhaptics_player_running") is True
+
+
+def test_mac_process_check_uses_exact_names(monkeypatch):
+    """名前を含むだけの別のプロセス（ログを開いた画面など）を Player と間違えない。"""
+    seen = []
+
+    class R:
+        returncode = 1
+        stdout = b""
+
+    monkeypatch.setattr(pl.sys, "platform", "darwin")
+    monkeypatch.setattr(pl.subprocess, "run", lambda args, **kw: seen.append(args) or R())
+    assert pl._running_by_process() is False
+    assert "BhapticsPlayer" in pl.PROCESS_NAMES
+    assert all(a[0] == "pgrep" and "x" in a[1] and "f" not in a[1] for a in seen)

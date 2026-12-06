@@ -8,7 +8,7 @@ import json
 import random
 from typing import Callable, Optional
 
-from . import analysis, datastore, records, vision
+from . import analysis, conditions, datastore, records, thinning, vision
 from .devices import Layout
 from .logbus import log
 from .media import ffmpeg_util
@@ -17,14 +17,6 @@ from .media.source import MediaSource
 from .patterns import Renderer, choose
 from .scenes import build_scenes
 from .script_format import Event, Script
-
-
-class NotConsulted(Exception):
-    pass
-
-
-MSG_NOT_CONSULTED = ("この映画は未相談です。Muse と相談して条件をパターン集に足してから変換してください。\n"
-                     "（相談が済んでいれば「相談記録を付ける」で記録してから、もう一度「台本を作る」を押してください）")
 
 
 def load_preset(preset_id: str) -> dict:
@@ -65,7 +57,7 @@ def audio_atoms(source: MediaSource, pr, audio_index: int, progress, should_canc
         try:
             atoms = json.loads(cache.read_text(encoding="utf-8"))
             log.info("変換", "前回の音声解析の結果を使います")
-            progress(1.0, "音声の解析（前回の結果）")
+            progress(1.0, "音の解析（前回の結果を使います）")
             return atoms
         except Exception:  # noqa: BLE001
             pass
@@ -83,17 +75,20 @@ def analyze(source: MediaSource, audio_index: int, th: dict, pr, progress, shoul
     """音（＋映像）を解析して場面を作る。戻り値: (場面, 音の粒, 検出数のまとめ)。"""
     vcfg = video_analysis.settings()
     if use_video is None:
-        use_video = bool(vcfg["enabled"])
+        use_video = True  # 映像は常に解析する（映像の無いファイルだけ音で）
     has_video = any(st.kind == "video" for st in pr.streams)
     if use_video and not has_video:
         log.warn("変換", "映像が無いファイルなので、音だけで解析します")
         use_video = False
     a_share = 0.45 if use_video else 0.9
     log.info("変換", f"長さ {pr.duration:.1f} 秒。ffmpeg で音声を取り出して解析します")
+    progress(0.0, "音の解析中")
     atoms = audio_atoms(source, pr, audio_index, lambda f, m: progress(f * a_share, m), should_cancel)
+    progress(a_share, "場面を組み立てています")
     scenes = build_scenes(atoms, th)
     summary = {"video": False}
     if use_video:
+        progress(a_share, "映像の解析を準備しています")
         stereo = "2d" if source.is_iso else ffmpeg_util.detect_3d(source.path, pr)[0]
         try:
             vf = video_analysis.analyze_video(source, pr.duration, atoms, stereo,
@@ -104,6 +99,7 @@ def analyze(source: MediaSource, audio_index: int, th: dict, pr, progress, shoul
         scenes, summary = vision.fuse(scenes, atoms, vf, th)
         summary["video"] = True
         log.info("変換", "映像との突き合わせ: " + vision.summary_text(summary))
+        progress(0.92, "見つかった場面: " + vision.summary_text(summary))  # 検出の数は台本作りの途中で見せる
     else:
         log.info("変換", "映像解析は使いません（音だけの解析）")
     summary.update(created=_dt.datetime.now().isoformat(timespec="seconds"), audio_index=audio_index,
@@ -154,21 +150,23 @@ def apply_horror(events: list[Event], scenes: list[dict], rules: dict) -> list[E
 def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "general",
              progress: Optional[Callable[[float, str], None]] = None,
              should_cancel: Optional[Callable[[], bool]] = None,
-             probe_result=None, require_consultation: bool = True, use_video: bool | None = None) -> Script:
+             probe_result=None, use_video: bool | None = None) -> Script:
+    """台本を作る。相談記録は必須ではない: 無ければ映像解析と音の解析だけで作り、
+    あればその条件（貼り付けた文章から読み取った強さ・なし・振動させる）を足して作る。
+    ジャンルは選ばない（いつも汎用。前の版の相談記録に残るジャンルも使わない）。"""
     prog = progress or (lambda f, m: None)
     layout = Layout.load()
     pdata = datastore.load("patterns.json")
     pv = str(pdata.get("patterns_version", ""))
     cid = source.content_id()
     consult = records.find_consultation(cid, source.file_name)
-    if require_consultation and not consult:
-        log.warn("変換", f"未相談のため変換を始めません: {source.display}")
-        raise NotConsulted(MSG_NOT_CONSULTED)
+    if consult:
+        log.info("変換", f"相談記録（{consult.get('date', '')}）の条件を台本に反映します")
+    else:
+        log.info("変換", "相談記録はありません。映像解析と音の解析だけで台本を作ります（相談記録は後から足せます）")
     if consult and str(consult.get("patterns_version", "")) > pv:
         log.warn("変換", f"相談記録のパターン集の版 {consult.get('patterns_version')} より、今のパターン集 {pv} が古いです。"
                         "相談で決めた条件が足されているか確認してください。")
-    if consult and consult.get("preset"):
-        preset_id = consult["preset"]
     preset = load_preset(preset_id)
     th = dict(pdata.get("thresholds", {}), **preset.get("rules", {}).get("thresholds", {}))
     log.info("変換", f"開始: {source.display}（音声トラック {audio_index + 1}、プリセット「{preset['name']}」、"
@@ -198,6 +196,12 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
     judgments = []
     used: dict[str, int] = {}
     allowed = set(consult.get("enable_patterns") or []) if consult else set()
+    # 相談記録に貼り付けた文章から読み取った条件（強さの倍率・振動させる「検出のみ」の物）
+    cond = conditions.parse(str(consult.get("conditions", ""))) if consult else conditions.Conditions()
+    allowed |= cond.enable
+    if consult:
+        log.info("変換", "相談記録から読み取った条件: " + (cond.summary() or "（読み取れた条件はありません）"))
+    removed_by_cond = 0
     detected_only: dict[str, int] = {}
     for ch in choices:
         sc = ch.scene
@@ -218,10 +222,21 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
                     e.intensity = int(max(0, min(100, round(e.intensity * f))))
             evs += pe
             used[p["id"]] = used.get(p["id"], 0) + 1
+        f = cond.factor(sc["kind"])
+        if f != 1.0:  # 相談記録の条件で、この種類の場面の強さを変える（0 は消す）
+            kept = []
+            for e in evs:
+                e.intensity = int(max(0, min(100, round(e.intensity * f))))
+                if e.intensity > 0:
+                    kept.append(e)
+            removed_by_cond += len(evs) - len(kept)
+            evs = kept
         events += evs
         j = {"scene": sc["id"], "start": sc["start"], "end": sc["end"], "kind": sc["kind"],
              "patterns": [p["id"] for p in ch.patterns] or [f"basic_{sc['kind']}"],
              "confidence": ch.confidence, "result": None, "source": sc.get("source", "音")}
+        if f != 1.0:
+            j["condition_factor"] = f  # 相談記録の条件で変えた強さの倍率
         if quiet_ids:
             j["detect_only"] = quiet_ids
             j["vibration"] = "なし（検出のみ。相談でこの映画に指定すると振動します）"
@@ -236,6 +251,11 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
         events = apply_horror(events, scenes, preset.get("horror_rules", {}))
         log.info("変換", f"ホラーの原則を適用（驚かし前の無振動・長く続く音を弱く）: {n0} → {len(events)} 件")
     events = [e for e in events if e.start < (pr.duration or 1e9)]
+    # 感じる振動を変えずに間引く（隠れているイベントを消し、同じ強さで続くイベントをまとめる）
+    events, st = thinning.thin(events)
+    log.info("変換", f"イベントを間引きました（感じる振動は変わりません）: {st['before']} → {st['after']} 件"
+                    f"（隠れていた物 {st['hidden']}・続きをまとめた物 {st['merged']}）")
+    prog(0.97, "台本を保存しています")
 
     script = Script(events=events,
                     movie={"file": source.file_name, "duration": round(pr.duration, 3), "content_id": cid,
@@ -262,6 +282,8 @@ def generate(source: MediaSource, audio_index: int = 0, preset_id: str = "genera
                  + "、".join(f"{k}×{v}" for k, v in sorted(detected_only.items())))
     if allowed:
         log.info("変換", "相談でこの映画に振動を許したパターン: " + "、".join(sorted(allowed)))
+    if removed_by_cond:
+        log.info("変換", f"相談記録の条件で消した振動: {removed_by_cond} 件")
     log.info("変換", f"完了: イベント {len(events)} 件 → {path}")
     prog(1.0, "完了")
     return script

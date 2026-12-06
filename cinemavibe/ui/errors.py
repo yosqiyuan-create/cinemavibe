@@ -1,4 +1,8 @@
-"""エラーを全文で表示する窓（「全文をコピー」ボタン付き）。"""
+"""エラーの全文表示（「全文をコピー」ボタン付き）。
+
+ふだんは、メイン画面の「プロンプト」の場所にエラーの全文を出す（「コピー」でコピーできる）。
+そこが見えない・使えない時（起動の途中・全画面・別の窓が操作を止めている間など）は、エラー窓（ErrorDialog）も出す。
+"""
 from __future__ import annotations
 
 import platform
@@ -26,12 +30,26 @@ def env_info() -> str:
             f"{platform.system()} {platform.release()} ({platform.machine()})")
 
 
+def error_full_text(title: str, detail: str) -> str:
+    """エラーの全文（見出し・詳細・アプリと環境）。エラー窓・メイン画面のプロンプトの場所・コピーで同じ文を使う。"""
+    return f"{title}\n\n{(detail or '（詳細なし）').rstrip()}\n\n---\n{env_info()}"
+
+
+_sink = None  # エラーの全文を受け取る物（(title, full) → 見える所に出せたら True）
+
+
+def set_error_sink(fn):
+    """エラーの全文の出し先を登録する（None で外す）。"""
+    global _sink
+    _sink = fn
+
+
 class ErrorDialog(QDialog):
     def __init__(self, title: str, detail: str, parent=None):
         super().__init__(parent)
         self.setWindowTitle("エラー - シネマバイブ by Urushihara")
         self.resize(760, 480)
-        full = f"{title}\n\n{detail.rstrip()}\n\n---\n{env_info()}"
+        full = error_full_text(title, detail)
         lay = QVBoxLayout(self)
         head = QLabel(title)
         head.setWordWrap(True)
@@ -68,7 +86,33 @@ def show_error(title: str, detail: str = "", parent=None):
         log.error("エラー", f"{title}\n{(detail or '').rstrip()}")
     except Exception:
         pass
+    full = error_full_text(title, detail)
+    if _sink is not None:
+        try:
+            shown = _sink(title, full)
+        except Exception:  # noqa: BLE001  画面が閉じられた後など → 下のエラー窓で必ず見せる
+            shown = False
+        if shown:
+            from PySide6.QtWidgets import QApplication
+
+            # 別の窓が操作を止めている間は、メイン画面を触れないので、その上にエラー窓も出す
+            if QApplication.activeModalWidget() is None:
+                return
     ErrorDialog(title, detail or "（詳細なし）", parent).exec()
+
+
+def show_notice(title: str, text: str = "", parent=None):
+    """エラーではない案内（「先に映画を開いてください」など）。小さな知らせの窓だけを出す。
+    メイン画面のプロンプトの場所（エラーの全文）には送らない。"""
+    from PySide6.QtWidgets import QMessageBox
+
+    try:
+        from ..logbus import log
+
+        log.info("案内", f"{title} {text}".strip())
+    except Exception:
+        pass
+    QMessageBox.information(parent, title, text or title)
 
 
 def show_exception(title: str, ex: BaseException, parent=None):

@@ -4,9 +4,13 @@
 - 設定（settings.json の bhaptics.auto_start_player、既定 ON）で切れる。
 - シネマバイブを閉じても Player は閉じない（Player の終了は本人の操作に任せる）。起動は切り離して行う。
 
-確かめ方（上から順に）:
-  1. 公式 Python SDK（bhaptics-python）の is_bhaptics_player_installed / running / run_bhaptics_player
-  2. OS の普通の方法: 動いているプログラムの一覧（Mac: pgrep、Windows: tasklist）と、よくある置き場所
+確かめ方:
+  1. OS の普通の方法（優先）: 動いているプログラムの一覧（Mac: pgrep、Windows: tasklist）と置き場所。
+     Mac の置き場所は、よくある場所 → Spotlight でアプリの ID（com.bhaptics.player）の順に探す。
+     実際の Mac 版 Player（3.7.1）は /Applications/bHapticsPlayer.app（名前に空白なし）、
+     中のプログラム名は BhapticsPlayer。
+  2. 公式 Python SDK（bhaptics-python）は、OS の方法で分からない時だけ使う。
+     Mac 版の SDK は Player が動いていても「未インストール・停止中」と答えることがあるため。
 """
 from __future__ import annotations
 
@@ -21,7 +25,10 @@ from dataclasses import dataclass, field
 from . import datastore
 from .logbus import log
 
-MAC_APP_GLOBS = ["/Applications/bHaptics Player*.app", "/Applications/bHaptics*/bHaptics Player*.app",
+MAC_BUNDLE_ID = "com.bhaptics.player"
+MAC_APP_GLOBS = ["/Applications/bHapticsPlayer.app", "/Applications/bHaptics Player*.app",
+                 "/Applications/bHapticsPlayer*.app", "/Applications/bHaptics*/bHaptics*Player*.app",
+                 os.path.expanduser("~/Applications/bHapticsPlayer*.app"),
                  os.path.expanduser("~/Applications/bHaptics Player*.app")]
 WIN_EXE_GLOBS = [r"%ProgramFiles%\bHaptics\bHaptics Player\*.exe", r"%ProgramFiles(x86)%\bHaptics\bHaptics Player\*.exe",
                  r"%LOCALAPPDATA%\Programs\bHaptics\*\*.exe", r"%LOCALAPPDATA%\bHaptics\*\*.exe",
@@ -36,6 +43,7 @@ class PlayerStatus:
     path: str = ""
     how: str = ""                   # どの方法で確かめたか
     searched: list[str] = field(default_factory=list)
+    evidence: str = ""              # 動いていると判断した根拠（ログ用）
 
 
 def auto_start_enabled() -> bool:
@@ -61,10 +69,28 @@ def _sdk_call(name, *args):
     fn = getattr(b, name, None) if b else None
     if fn is None:
         return None
-    r = fn(*args)
-    if asyncio.iscoroutine(r):
-        r = asyncio.run(asyncio.wait_for(r, 5))
-    return r
+
+    async def call():
+        # SDK の関数はイベントループの中で呼ぶ必要がある（外で呼ぶと「no running event loop」）
+        r = fn(*args)
+        if asyncio.isfuture(r) or asyncio.iscoroutine(r):
+            r = await asyncio.wait_for(r, 5)
+        return r
+
+    return asyncio.run(call())
+
+
+def _mac_find_by_bundle_id() -> str:
+    """Spotlight でアプリの ID から探す（置き場所や名前が違っても見つかる）。"""
+    try:
+        r = subprocess.run(["mdfind", f"kMDItemCFBundleIdentifier == '{MAC_BUNDLE_ID}'"],
+                           capture_output=True, timeout=5)
+        for line in r.stdout.decode("utf-8", "replace").splitlines():
+            if line.endswith(".app") and os.path.isdir(line):
+                return line
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
 
 
 def _expand(pattern: str) -> list[str]:
@@ -86,15 +112,28 @@ def find_player() -> tuple[str, list[str]]:
             if sys.platform == "win32" and "unins" in os.path.basename(hit).lower():
                 continue
             return hit, searched
+    if sys.platform == "darwin":
+        searched.append(f"Spotlight（アプリの ID {MAC_BUNDLE_ID}）")
+        hit = _mac_find_by_bundle_id()
+        if hit:
+            return hit, searched
     return "", searched
 
 
+_last_evidence = ""
+
+
 def _running_by_process() -> bool | None:
+    global _last_evidence
+    _last_evidence = ""
     try:
         if sys.platform == "darwin":
             for n in PROCESS_NAMES:
-                r = subprocess.run(["pgrep", "-if", n], capture_output=True, timeout=5)
+                # プログラム名の完全一致（-x）で探す。-f（コマンド全体の部分一致）だと、Player のログを開いている
+                # 画面や、名前を含むコマンドまで「Player が動いている」と誤って判断してしまう
+                r = subprocess.run(["pgrep", "-ilx", n], capture_output=True, timeout=5)
                 if r.returncode == 0:
+                    _last_evidence = r.stdout.decode("utf-8", "replace").strip().splitlines()[0][:200]
                     return True
             return False
         if sys.platform == "win32":
@@ -109,22 +148,23 @@ def _running_by_process() -> bool | None:
 
 def status() -> PlayerStatus:
     st = PlayerStatus()
-    try:
-        r = _sdk_call("is_bhaptics_player_running")
-        if r is not None:
-            st.running, st.how = bool(r), "公式 SDK"
-        i = _sdk_call("is_bhaptics_player_installed")
-        if i is not None:
-            st.installed = bool(i)
-    except Exception as ex:  # noqa: BLE001
-        log.warn("Player", f"公式 SDK での確認に失敗しました（OS の方法で確かめます）: {ex}")
-    if st.running is None:
-        st.running = _running_by_process()
-        st.how = "動いているプログラムの一覧"
+    # OS の方法を優先（Mac 版の SDK は動いている Player を「停止中」と答えることがある）
+    st.running = _running_by_process()
+    st.how, st.evidence = "動いているプログラムの一覧", _last_evidence
     st.path, st.searched = find_player()
     if st.path:
         st.installed = True
-    elif st.installed is None and sys.platform in ("darwin", "win32"):
+    if st.running is None or not st.path:
+        try:
+            if st.running is None:
+                r = _sdk_call("is_bhaptics_player_running")
+                if r is not None:
+                    st.running, st.how = bool(r), "公式 SDK"
+            if not st.path and _sdk_call("is_bhaptics_player_installed"):
+                st.installed = True
+        except Exception as ex:  # noqa: BLE001
+            log.warn("Player", f"公式 SDK での確認に失敗しました: {ex}")
+    if st.installed is None and sys.platform in ("darwin", "win32"):
         st.installed = bool(st.running)
     return st
 
@@ -157,7 +197,7 @@ def ensure_running(wait_s: float = 8.0, cancelled=lambda: False) -> str:
     """動いていなければ起動して、動き出すまで少し待つ。戻り値は画面・ログ用の説明。"""
     st = status()
     if st.running:
-        return "bHaptics Player は既に動いています（何もしません）"
+        return f"bHaptics Player は既に動いています（何もしません。確認: {st.how}{'・' + st.evidence if st.evidence else ''}）"
     if not st.installed and not st.path:
         raise NotInstalled(not_installed_text(st))
     msg = launch(st)

@@ -44,6 +44,7 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name="CinemaVibe.app",
+        icon="assets/CinemaVibe.icns",
         bundle_identifier="com.urushihara.cinemavibe",
         info_plist={
             "CFBundleDisplayName": "シネマバイブ",

@@ -9,7 +9,7 @@ from cinemavibe.media.source import MediaSource
 
 
 def gen(path, **kw):
-    return generator.generate(MediaSource.open(path), require_consultation=False, **kw)
+    return generator.generate(MediaSource.open(path), **kw)
 
 
 def scene(s, kind, t0, t1):
@@ -82,13 +82,13 @@ def test_events_found_and_vibrations_follow_the_picture(vision_sample):
     assert "雨の場面 1 箇所" in vision.summary_text(sm) and "雷らしき場面 1 箇所" in vision.summary_text(sm)
 
 
-def test_video_analysis_can_be_switched_off(vision_sample):
+def test_video_is_always_analysed(vision_sample):
+    """映像は常に解析する（前の版で「映像も解析する」を切った設定が残っていても）。"""
     video_analysis.set_enabled(False)
     s = gen(vision_sample)
     kinds = {sc["kind"] for sc in s.scenes}
-    assert not kinds & {"thunder", "rain", "approach", "flicker", "flash"}
-    assert not any(sc.get("direction") for sc in s.scenes)
-    assert generator.load_summary(s.movie["content_id"])["video"] is False
+    assert kinds & {"thunder", "rain"}
+    assert generator.load_summary(s.movie["content_id"])["video"] is True
 
 
 def test_preview_without_consultation(vision_sample):
@@ -96,22 +96,27 @@ def test_preview_without_consultation(vision_sample):
     sm = generator.preview(src)
     assert sm["video"] and sm["rain"] == 1
     assert not generator.library_path(src).exists()  # 下見では台本は作らない
-    with pytest.raises(generator.NotConsulted):
-        generator.generate(src)
+    s = generator.generate(src)  # 相談記録が無くても、下見の後にそのまま台本を作れる
+    assert s.events and generator.library_path(src).exists()
+
+
+def _small_pieces(piece_s=3.0, workers=2):
+    d = datastore.load("settings.json")
+    d.setdefault("video_analysis", {}).update(piece_s=piece_s, workers=workers)
+    datastore.save("settings.json", d)
 
 
 def test_resume_after_interrupt(vision_sample):
+    """区間に分けて読む途中で止めても、済んだ区間は残り、続きから読んだ結果は最初から読んだ時と同じ。"""
+    _small_pieces(workers=1)
     src = MediaSource.open(vision_sample)
     pr = ffmpeg_util.probe(src)
     atoms = generator.audio_atoms(src, pr, 0, lambda f, m: None, None)
-    calls = {"n": 0}
-
-    def cancel_midway():
-        calls["n"] += 1
-        return calls["n"] == 220
+    seen = {"f": 0.0}
 
     with pytest.raises(video_analysis.VideoCancelled):
-        video_analysis.analyze_video(src, pr.duration, atoms, should_cancel=cancel_midway)
+        video_analysis.analyze_video(src, pr.duration, atoms, progress=lambda f, m: seen.update(f=f),
+                                     should_cancel=lambda: seen["f"] > 0.4)
     cfg = video_analysis.settings()
     wins = video_analysis.event_windows(atoms, cfg["event_window_s"], cfg["before_low_s"])
     rows, done, complete = video_analysis.load_cached(video_analysis._cache_path(src.content_id(), cfg, "2d", wins))
@@ -121,8 +126,21 @@ def test_resume_after_interrupt(vision_sample):
         p.unlink()
     fresh = video_analysis.analyze_video(src, pr.duration, atoms)
     assert len(resumed) == len(fresh)
-    assert np.allclose(resumed[:, 0], fresh[:, 0])
-    assert np.allclose(resumed[:, 1:], fresh[:, 1:], atol=0.02)
+    assert np.array_equal(resumed, fresh)
+
+
+def test_pieces_give_the_same_frames_as_one_stream(vision_sample):
+    """映画を区間に分けて並べて読んでも、1 本で通して読んだ時と同じ時刻のコマ・同じ値になる（検出の質は同じ）。"""
+    src = MediaSource.open(vision_sample)
+    pr = ffmpeg_util.probe(src)
+    atoms = generator.audio_atoms(src, pr, 0, lambda f, m: None, None)
+    cfg = video_analysis.settings()
+    one = video_analysis._analyze_stream(src, pr.duration, atoms, "2d", None, None, dict(cfg, hwaccel=False))
+    for p in datastore.data_dir().glob("cache/*video*"):
+        p.unlink()
+    split = video_analysis._analyze_pieces(src, pr.duration, atoms, "2d", None, None, dict(cfg, piece_s=3.0, workers=4))
+    assert len(video_analysis.pieces(pr.duration, 3.0)) >= 6
+    assert np.array_equal(one, split)
 
 
 def test_screen_direction_maps_to_body():
@@ -155,6 +173,9 @@ def test_detect_only_vibrates_only_when_the_consultation_says_so(vision_sample):
     src = MediaSource.open(vision_sample)
     cid = src.content_id()
     pv = datastore.load("patterns.json")["patterns_version"]
+    # 相談記録が無い → 検出のみは振動なし（解析だけで作る）
+    s = generator.generate(src)
+    assert not [e for e in s.events if e.pattern == "candle_flicker"]
     # 相談はしたが、ゆらぎを振動させるとは決めていない → 振動なし
     records.add_consultation(cid, src.file_name, "", "", [], "general", pv)
     s = generator.generate(src)
@@ -182,3 +203,54 @@ def test_principles_are_in_the_pattern_collection_and_export():
     assert all(st.get("at_peak") != 0 for st in th["steps"])
     assert pdata["fallback"]["flash"] == [] and pdata["fallback"]["flicker"] == []
     assert all(st.get("at_peak") != 0 for st in pdata["fallback"]["thunder"])
+
+
+def _stalling_run(real_run):
+    """「-hwaccel」付きの時だけ、絵を 1 枚も出さずに止まる ffmpeg の代わり（ハードウェアの読み解きが固まった状態）。"""
+    import subprocess
+
+    def run(source, out_args, pre_args=None, **kw):
+        if pre_args and "-hwaccel" in pre_args:
+            p = subprocess.Popen(["sleep", "300"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            p.cmdline = ["sleep"]
+            return p
+        return real_run(source, out_args, pre_args=pre_args, **kw)
+    return run
+
+
+def test_stalled_ffmpeg_is_stopped_and_read_again(vision_sample, monkeypatch):
+    """ffmpeg が絵を出さずに止まっても待ち続けない: 見張りが止めて、ソフトの読み解きで読み直す（結果は同じ）。"""
+    import sys
+    import time
+
+    src = MediaSource.open(vision_sample)
+    pr = ffmpeg_util.probe(src)
+    atoms = generator.audio_atoms(src, pr, 0, lambda f, m: None, None)
+    cfg = dict(video_analysis.settings(), piece_s=8.0, workers=3, hwaccel=False)
+    ref = video_analysis._analyze_pieces(src, pr.duration, atoms, "2d", None, None, cfg)
+    for p in datastore.data_dir().glob("cache/*video*"):
+        p.unlink()
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(video_analysis, "STALL_S", 1.0)
+    monkeypatch.setattr(ffmpeg_util, "run", _stalling_run(ffmpeg_util.run))
+    t0 = time.monotonic()
+    got = video_analysis._analyze_pieces(src, pr.duration, atoms, "2d", None, None, dict(cfg, hwaccel=True))
+    assert time.monotonic() - t0 < 30
+    assert np.array_equal(got, ref)
+
+
+def test_cancel_stops_a_stalled_ffmpeg_at_once(vision_sample, monkeypatch):
+    import sys
+    import time
+
+    src = MediaSource.open(vision_sample)
+    pr = ffmpeg_util.probe(src)
+    atoms = generator.audio_atoms(src, pr, 0, lambda f, m: None, None)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(ffmpeg_util, "run", _stalling_run(ffmpeg_util.run))
+    cfg = dict(video_analysis.settings(), piece_s=8.0, workers=3, hwaccel=True)
+    t0 = time.monotonic()
+    with pytest.raises(video_analysis.VideoCancelled):
+        video_analysis._analyze_pieces(src, pr.duration, atoms, "2d", None,
+                                       lambda: time.monotonic() - t0 > 1.0, cfg)
+    assert time.monotonic() - t0 < 5  # 止まった ffmpeg を待たずに、すぐ中断できる

@@ -33,9 +33,20 @@ def test_layout_32_motors_and_limbs():
 
 
 # ---------------------------------------------------------------- 台本作り
-def test_requires_consultation(sample):
-    with pytest.raises(generator.NotConsulted):
-        generator.generate(MediaSource.open(sample))
+def test_generates_without_consultation(sample):
+    """相談記録は必須ではない: 無くても音（と映像）の解析だけで台本を作る。"""
+    src = MediaSource.open(sample)
+    assert records.find_consultation(src.content_id(), src.file_name) is None
+    s = generator.generate(src)
+    assert s.events and generator.library_path(src).exists()
+    assert s.preset == "general"
+
+
+def test_genre_is_not_used(sample):
+    """ジャンルは使わない: 前の版の相談記録にジャンルが残っていても、いつも汎用で作る。"""
+    src = MediaSource.open(sample)
+    records.add_consultation(src.content_id(), src.file_name, "", "ホラーとして", [], "horror", "0")
+    assert generator.generate(MediaSource.open(sample)).preset == "general"
 
 
 def test_explosion_back_gunshot_chest_rain_all(sample):

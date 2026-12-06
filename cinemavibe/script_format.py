@@ -137,8 +137,10 @@ class Script:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
+        # 文字列にしてから一度に書く（json.dump で少しずつ書くより何倍も速い。大きな台本で数秒の差）
+        text = json.dumps(self.to_dict(), ensure_ascii=False, separators=(",", ":"))
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, ensure_ascii=False, separators=(",", ":"))
+            f.write(text)
         tmp.replace(path)
 
     @classmethod

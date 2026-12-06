@@ -90,7 +90,7 @@ def compute_features(chunks, total_samples: int = 0, progress: Optional[Progress
         buf = np.concatenate([buf, chunk])
         buf = process(buf)
         if progress and total_samples:
-            progress(min(0.95, seen / total_samples), "音声を解析中")
+            progress(min(0.95, seen / total_samples), "音の解析中")
     # 末尾：最後のコマが窓に収まるよう無音を足す
     if seen:
         need = half + HOP

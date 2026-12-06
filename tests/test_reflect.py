@@ -47,7 +47,7 @@ def test_reflect_dialog(qapp_offscreen=None):
 
     r = records.add_consultation("cid", "m.mkv", "見せ場", "条件", ["p1"], "general", "v", movie="映画")
     dlg = ReflectDialog(None)
-    assert dlg.table.rowCount() == 1 and dlg.table.item(0, 5).text() == "条件"
+    assert dlg.table.rowCount() == 1 and dlg.table.item(0, 4).text() == "条件"
     path = records.export_pending(dlg.recs)
     assert path.exists()
     records.mark_reflected([r["id"]])
