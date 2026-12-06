@@ -1,4 +1,4 @@
-"""相談記録の窓（貼り付けた文章 → 台本の条件）と、メイン画面の中の「プロンプト」の場所（全文・コピー・エラーの全文）。"""
+"""映画の設定の窓（音声・字幕・相談文 → 台本の条件・台本を作る）と、メイン画面の中のログ欄（全文・全コピー・エラーの全文）。"""
 import os
 
 import pytest
@@ -73,105 +73,133 @@ def test_pasted_text_turns_on_detect_only_vibration(vision_sample):
     assert [e for e in s.events if e.pattern == "candle_flicker"]
 
 
-# ---------------------------------------------------------------- 相談記録の窓
-def test_consult_dialog_is_only_name_paste_and_record(app):
-    from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton
-
-    from cinemavibe.ui.dialogs import ConsultDialog
-
-    d = ConsultDialog(None, "エイリアン", "")
-    assert [x.text() for x in d.findChildren(QLabel)] == ["エイリアン"]  # 説明文もジャンルも無い
-    for w in ("patterns.json", "detect_only", "Muse", "パターン集"):
-        assert w not in d.text.placeholderText()
-    assert len(d.findChildren(QPlainTextEdit)) == 1 and not d.findChildren(QComboBox)
-    assert [b.text() for b in d.findChildren(QPushButton)] == ["記録"]
-    assert not d.findChildren(QCheckBox) and not d.findChildren(QLineEdit)
-    assert not d.btn_record.isEnabled()  # 何も貼っていない時は記録できない
-    d.text.setPlainText("爆発はもっと強くしたいです")
-    assert d.btn_record.isEnabled() and d.value() == "爆発はもっと強くしたいです"
-
-
-def test_record_from_main_window_saves_and_reports(app, sample, monkeypatch):
-    from cinemavibe.ui import dialogs, main_window
-
-    def fake_exec(self):
-        assert self.text.toPlainText() == ""  # 初めての映画は空
-        self.text.setPlainText("爆発の場面は振動なしで、雨は弱くしましょう。")
-        return 1
-
-    monkeypatch.setattr(dialogs.ConsultDialog, "exec", fake_exec)
-    w = main_window.MainWindow()
+# ---------------------------------------------------------------- 映画の設定の窓
+def _open(app, w, sample):
     w.load_movie(sample)
-    _wait(app, lambda: w.source is not None and w.probe is not None)
-    w.btn_consult.click()
-    c = records.find_consultation(w.cid, w.source.file_name)
-    assert c["conditions"] == "爆発の場面は振動なしで、雨は弱くしましょう。"
-    msg = w.statusBar().currentMessage()
-    assert "爆発・低音: なし" in msg and "雨: 弱く" in msg  # 普通の文章からも言葉を読む
-    # もう一度開くと、前に貼った文章が入っている（直して記録し直せる）
-    seen = []
-    monkeypatch.setattr(dialogs.ConsultDialog, "exec", lambda self: seen.append(self.text.toPlainText()) or 0)
-    w.btn_consult.click()
-    assert seen == ["爆発の場面は振動なしで、雨は弱くしましょう。"]
-    w.close()
+    _wait(app, lambda: w.source is not None and w.probe is not None and w.movie_dialog.isVisible())
 
 
-def test_make_script_only_when_needed(app, sample, monkeypatch):
-    """作り直しのボタンは無い: 「台本を作る」は台本が無い時と、台本の後に相談記録を付けた時だけ押せる。"""
-    import time
-
-    from cinemavibe.ui import dialogs, main_window
-
-    errors = []
-    monkeypatch.setattr(main_window, "show_error", lambda *a, **k: errors.append(a))
-    w = main_window.MainWindow()
-    assert not w.btn_analyze.isEnabled()  # 映画を開く前
-    w.load_movie(sample)
-    _wait(app, lambda: w.source is not None and w.probe is not None)
-    assert w.btn_analyze.isEnabled() and "「台本を作る」を押してください" in w.prompt_panel.status_text()
-    w.start_analysis()
-    assert w.prompt_panel.status_kind == "busy" and "台本を作っています" in w.prompt_panel.status_text()
-    _wait(app, lambda: w.script is not None or errors)
-    assert not errors
-    assert w.prompt_panel.status_kind == "done" and w.prompt_panel.status_text().startswith("終了")
-    assert not w.btn_analyze.isEnabled() and "再生できます" in w.lbl_files.text()
-    time.sleep(1.1)  # 相談記録の時刻（秒まで）が台本より後になるように
-    monkeypatch.setattr(dialogs.ConsultDialog, "exec", lambda self: self.text.setPlainText("雷: なし") or 1)
-    w.btn_consult.click()
-    assert w.btn_analyze.isEnabled()  # 条件を反映するために、もう一度だけ作れる
-    w.close()
-
-
-# ---------------------------------------------------------------- メイン画面
-def test_main_screen_has_only_the_simple_flow(app, sample):
-    from PySide6.QtWidgets import QCheckBox, QPushButton, QSlider, QTabWidget
+def test_movie_dialog_comes_forward_with_audio_sub_paste_and_make(app, sample):
+    from PySide6.QtWidgets import QCheckBox, QComboBox, QPlainTextEdit, QPushButton
 
     from cinemavibe.ui import main_window
 
     w = main_window.MainWindow()
     w.show()
-    buttons = {b.text() for b in w.findChildren(QPushButton) if b.isVisibleTo(w)}
+    assert not w.movie_dialog.isVisible()  # 映画を開く前は出ない
+    _open(app, w, sample)  # 映画を開いたら、設定の窓が前に出る
+    d = w.movie_dialog
+    combos = [c for c in d.findChildren(QComboBox) if c.isVisibleTo(d)]
+    assert combos == [d.cmb_audio, d.cmb_sub]  # 音声と字幕（ISO の時だけ作品も）。2D/3D は無い
+    assert d.cmb_audio.count() >= 1 and d.cmb_sub.itemText(0) == "字幕なし"
+    assert [b.text() for b in d.findChildren(QPushButton)] == ["決めて閉じる", "台本を作る"]
+    assert d.consult in d.findChildren(QPlainTextEdit) and not d.consult.isReadOnly()  # 相談文を貼る大きな欄
+    assert "条件を決めてください" in d.prompt.toPlainText() and d.prompt.isReadOnly()  # プロンプトはこの窓に出す
+    assert not d.findChildren(QCheckBox)
+    w.close()
+
+
+def test_japanese_text_subtitle_is_chosen_first(app, tmp_path, sample):
+    """日本語の文字字幕があれば、初めから選んでおく（(種類, 番号) の組の選択肢も正しく選べる）。"""
+    import subprocess
+
+    from cinemavibe.media import ffmpeg_util
+    from cinemavibe.ui import main_window
+
+    srt = tmp_path / "a.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nこんにちは\n", encoding="utf-8")
+    mkv = tmp_path / "ja.mkv"
+    subprocess.run([ffmpeg_util.find_ffmpeg(), "-y", "-loglevel", "error", "-i", sample, "-i", str(srt), "-map", "0",
+                    "-map", "1", "-c", "copy", "-c:s", "srt", "-metadata:s:s:0", "language=jpn", str(mkv)], check=True)
+    w = main_window.MainWindow()
+    w.show()
+    _open(app, w, str(mkv))
+    assert w.cmb_sub.currentData() == ("track", 0) and "日本語" in w.cmb_sub.currentText()
+    w.close()
+
+
+def test_consult_text_is_recorded_when_closing_and_shown_again(app, sample):
+    from cinemavibe.ui import main_window
+
+    w = main_window.MainWindow()
+    w.show()
+    _open(app, w, sample)
+    d = w.movie_dialog
+    assert d.consult.toPlainText() == ""  # 初めての映画は空
+    d.consult.setPlainText("爆発の場面は振動なしで、雨は弱くしましょう。")
+    d.btn_close.click()  # 決めて閉じる → メイン画面に戻る
+    assert not d.isVisible() and not w._analysing()
+    c = records.find_consultation(w.cid, w.source.file_name)
+    assert c["conditions"] == "爆発の場面は振動なしで、雨は弱くしましょう。"
+    msg = w.statusBar().currentMessage()
+    assert "爆発・低音: なし" in msg and "雨: 弱く" in msg  # 普通の文章からも言葉を読む
+    # もう一度開くと、前に貼った文章が入っている（直して記録し直せる）
+    w.btn_settings.click()
+    assert d.isVisible() and d.consult.toPlainText() == "爆発の場面は振動なしで、雨は弱くしましょう。"
+    d.close()  # 窓を閉じても「決めて閉じる」と同じ
+    assert not d.isVisible()
+    w.close()
+
+
+def test_make_script_from_the_dialog_and_remake_any_time(app, sample, monkeypatch):
+    """「台本を作る」は設定の窓にもメイン画面にもある。台本があっても押せて、作り直して置き換える。"""
+    import time
+
+    from cinemavibe.ui import main_window
+
+    errors = []
+    monkeypatch.setattr(main_window, "show_error", lambda *a, **k: errors.append(a))
+    w = main_window.MainWindow()
+    w.show()
+    assert not w.btn_analyze.isEnabled()  # 映画を開く前
+    _open(app, w, sample)
+    w.movie_dialog.consult.setPlainText("雷: なし")
+    w.movie_dialog.btn_make.click()  # 窓を閉じて、メイン画面で台本を作る
+    assert not w.movie_dialog.isVisible()
+    assert records.find_consultation(w.cid, w.source.file_name)["conditions"] == "雷: なし"
+    assert w.prompt_panel.status_kind == "busy" and "台本を作っています" in w.prompt_panel.status_text()
+    assert w.progress_row.isVisible()  # 進み具合はメイン画面のログ欄（の上）に出る
+    _wait(app, lambda: w.script is not None or errors)
+    assert not errors
+    assert w.prompt_panel.status_kind == "done" and w.prompt_panel.status_text().startswith("終了")
+    assert w.btn_analyze.isEnabled() and "再生できます" in w.lbl_files.text()  # 台本があっても押せる
+    path = w.script_path
+    first = path.stat().st_mtime
+    time.sleep(1.1)
+    old = w.script
+    w.btn_analyze.click()  # 作り直して置き換える
+    _wait(app, lambda: (w.script is not None and w.script is not old) or errors)
+    assert not errors and w.script_path == path and path.stat().st_mtime > first
+    w.close()
+
+
+# ---------------------------------------------------------------- メイン画面
+def test_main_screen_has_only_the_simple_flow(app, sample):
+    from PySide6.QtWidgets import QCheckBox, QComboBox, QPushButton, QSlider, QTabWidget
+
+    from cinemavibe.ui import main_window
+
+    w = main_window.MainWindow()
+    w.show()
+    main = w.centralWidget()
+    buttons = {b.text() for b in main.findChildren(QPushButton) if b.isVisibleTo(w)}
     for gone in ("下見（解析のみ）", "台本の手直し…", "台本を作り直す", "−0.1秒", "+0.1秒", "0に戻す",
-                 "外部プレーヤーと合わせる…", "SDK の設定…", "鑑賞後の感想・修正…"):
+                 "外部プレーヤーと合わせる…", "SDK の設定…", "鑑賞後の感想・修正…", "相談記録を付ける…",
+                 "条件をパターン集へ…", "ログ窓", "接続", "プロンプトをコピー"):
         assert gone not in buttons, gone
-    for kept in ("映画を開く…", "相談記録を付ける…", "条件をパターン集へ…", "台本を作る", "▶ 再生", "■ 終了",
-                 "全コピー", "接続", "テスト振動"):
+    for kept in ("映画を開く…", "映画の設定…", "台本を作る", "台本ライブラリ…", "▶ 再生", "■ 終了",
+                 "全コピー", "テスト振動"):
         assert kept in buttons, kept
-    assert not w.findChildren(QTabWidget)  # タブ（強さ・鑑賞後・データ など）は無い
-    assert {c.text() for c in w.findChildren(QCheckBox)} == {"振動あり"}  # 「映像も解析する」なども無い
-    assert len(w.findChildren(QSlider)) == 2  # 再生位置と音量だけ（強さのスライダーは無い）
+    assert not main.findChildren(QTabWidget)  # タブ（強さ・鑑賞後・データ など）は無い
+    assert not main.findChildren(QCheckBox)  # 「振動あり」も無い
+    assert not main.findChildren(QComboBox)  # 音声・字幕・2D/3D の選択はメイン画面に無い（設定の窓へ）
+    assert len(main.findChildren(QSlider)) == 2  # 再生位置と音量だけ（強さのスライダーは無い）
     assert not hasattr(w, "vest") and not hasattr(w, "cmb_preset") and not hasattr(w, "cmb_sender")
-    # 音声・字幕・2D/3D はメイン画面にあり、映画を開くとすぐ選べる
-    assert w.media_row.isVisible() and not w.cmb_audio.isEnabled()
-    assert [w.cmb_3d.itemText(i) for i in range(w.cmb_3d.count())] == ["2D", "3D"]
-    w.load_movie(sample)
-    _wait(app, lambda: w.source is not None and w.probe is not None)
-    assert w.cmb_audio.isEnabled() and w.cmb_sub.isEnabled() and w.cmb_3d.isEnabled()
-    assert w.cmb_audio.count() >= 1 and w.cmb_sub.itemText(0) == "字幕なし"
-    assert w.cmb_3d.currentText() == "2D"
-    w.cmb_3d.setCurrentIndex(1)
-    w._stereo_chosen()
-    assert records.movie_prefs(w.cid)["stereo"][0] in ("sbs", "tab")
+    assert not hasattr(w, "cmb_3d") and not hasattr(w, "log_window") and not hasattr(w, "chk_haptics")
+    menus = [a.text() for top in w.menuBar().actions() for a in top.menu().actions()]
+    assert "ログ窓を開く" not in menus and "映画を開く…" in menus
+    _open(app, w, sample)
+    assert w._stereo == "2d" and w.engine.enabled  # 2D/3D はアプリが判別する。振動はいつも出す
     w.close()
 
 
@@ -187,7 +215,7 @@ def test_prompt_area_is_inside_the_main_screen_with_only_text_and_copy(app, samp
     w.show()
     p = w.prompt_panel
     assert p.window() is w and p.isVisible()  # 別の窓ではなく、メイン画面の中
-    assert [b.text() for b in p.findChildren(QPushButton) if b.isVisibleTo(p)] == ["プロンプトをコピー", "全コピー"]
+    assert [b.text() for b in p.findChildren(QPushButton) if b.isVisibleTo(p)] == ["全コピー"]  # コピーは全コピーだけ
     assert not p.findChildren(QComboBox) and len(p.findChildren(QPlainTextEdit)) == 1
     assert "条件を決めてください" not in p.full_text()  # 映画が無い時はプロンプトを出さない
     assert "[情報]" not in p.full_text() and "起動:" not in p.full_text()  # 説明付きの記録は出さない（ログ窓だけ）
@@ -206,11 +234,8 @@ def test_prompt_area_is_inside_the_main_screen_with_only_text_and_copy(app, samp
     assert not japanese, japanese  # 日本語の説明文は作って出さない（「終了」だけ）
     assert "At least one output file must be specified" not in p.full_text()  # 映画を調べる ffmpeg は正しく呼ぶ
     assert "exit code 1" not in lines and "exit code 0" in lines
-    text = p.last_block()
-    assert "条件を決めてください" not in p.full_text()  # プロンプトは欄に出さない（「プロンプトをコピー」でコピー）
-    QGuiApplication.clipboard().setText("")
-    p.btn_prompt.click()
-    assert QGuiApplication.clipboard().text() == text
+    text = w.movie_dialog.prompt.toPlainText()  # プロンプトは設定の窓に出す
+    assert "条件を決めてください" not in p.full_text()  # ログ欄には出さない
     assert "条件を決めてください" in text  # 普通の文章
     src = MediaSource.open(sample)
     for unwanted in (src.display, src.file_name, "sample", "対象: 強さ", "1 行に 1 つ", "もっと強く、強く",
@@ -315,9 +340,9 @@ def test_notice_is_not_an_error(app, monkeypatch):
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: notices.append(a[1]))
     w = main_window.MainWindow()
     w.show()
-    w.btn_consult.click()
+    assert not w.btn_settings.isEnabled()
     w.start_analysis()
-    assert notices == ["先に映画を開いてください"] * 2
+    assert notices == ["先に映画を開いてください"]
     assert not w.prompt_panel.error_mode
     w.close()
 

@@ -1,19 +1,24 @@
 """再生中の自動全画面と、Mac の集中モード（おやすみモード）の連動。
 
 - 集中モードは、アプリから直接切り替える公式の方法が無いため、macOS の「ショートカット」アプリに
-  本人が作った 2 つのショートカット（入れる・切る）を、標準のコマンド `shortcuts run` で呼んで切り替える。
+  本人が作った 3 つのショートカット（入れる・切る・今の状態を調べる）を、標準のコマンド `shortcuts run` で呼ぶ。
+- 再生の前から集中モードが入っていた時は、入れも切りもしない（アプリが入れた時だけ、終わりに切る）。
+  今の状態は「状態を調べる」ショートカットで調べる（集中モードの記録のファイルは macOS が守っていて、アプリからは読めないため）。
 - ショートカットが登録されていない間は、作り方の案内を出すだけ（勝手には何もしない）。
 - 設定は settings.json の "playback"（auto_fullscreen）と "focus"（enabled・ショートカット名・案内を出したか）。
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+import tempfile
 
 from . import datastore
 
 ON_NAME = "シネマバイブ 集中オン"
 OFF_NAME = "シネマバイブ 集中オフ"
+STATE_NAME = "シネマバイブ 集中の状態"
 
 
 # ---------------------------------------------------------------- 設定
@@ -46,6 +51,15 @@ def set_focus_enabled(on: bool):
 def shortcut_names() -> tuple[str, str]:
     f = _settings().get("focus", {})
     return str(f.get("on_shortcut") or ON_NAME), str(f.get("off_shortcut") or OFF_NAME)
+
+
+def state_shortcut_name() -> str:
+    return str(_settings().get("focus", {}).get("state_shortcut") or STATE_NAME)
+
+
+def required_names() -> tuple[str, str, str]:
+    """集中モード連動に要るショートカット（入れる・切る・今の状態を調べる）。"""
+    return (*shortcut_names(), state_shortcut_name())
 
 
 def guide_shown() -> bool:
@@ -95,7 +109,7 @@ def installed() -> set[str]:
 def missing() -> list[str]:
     """足りないショートカットの名前（全部あれば空）。"""
     have = installed()
-    return [n for n in shortcut_names() if n not in have]
+    return [n for n in required_names() if n not in have]
 
 
 def run(name: str):
@@ -109,6 +123,31 @@ def run(name: str):
             "・要らない場合は「映像・音声・字幕」タブの「再生中は集中モード（おやすみモード）を入れる」を外してください。")
 
 
+def is_active() -> bool:
+    """今、集中モードが入っているか（「状態を調べる」ショートカットの出力が空でなければ入っている）。"""
+    name = state_shortcut_name()
+    fd, out = tempfile.mkstemp(prefix="cinemavibe-focus-", suffix=".txt")
+    os.close(fd)
+    try:
+        r = _cli(["run", name, "--output-path", out, "--output-type", "public.plain-text"], 30)
+        if r.returncode != 0:
+            raise ShortcutError(
+                f"ショートカット「{name}」を実行できませんでした（集中モードが入っているかを調べられません）。\n"
+                f"返事: {r.stderr.decode('utf-8', 'replace').strip() or f'終了コード {r.returncode}'}\n\n"
+                "・「集中モードの準備…」の案内の通りに作ってあるか、「ショートカット」アプリで一度手で実行して確かめてください。")
+        try:
+            with open(out, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            text = ""
+        return bool(text.strip())
+    finally:
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+
+
 def focus_on():
     run(shortcut_names()[0])
 
@@ -119,10 +158,11 @@ def focus_off():
 
 def guide_text(miss: list[str] | None = None) -> str:
     on, off = shortcut_names()
+    state = state_shortcut_name()
     head = ("再生中に通知が映画の上に出ないよう、シネマバイブは再生を始めた時に Mac の集中モード（おやすみモード）を入れ、"
-            "再生を終えた時に切ります。\n"
-            "アプリから集中モードを直接切り替える公式の方法が無いため、macOS の「ショートカット」アプリに"
-            "次の 2 つのショートカットを作ってもらい、それを呼び出します（最初の 1 回だけの準備です）。\n")
+            "再生を終えた時に切ります。再生の前から集中モードが入っていた時は、入れも切りもしません。\n"
+            "アプリから集中モードを直接切り替える・調べる公式の方法が無いため、macOS の「ショートカット」アプリに"
+            "次の 3 つのショートカットを作ってもらい、それを呼び出します（最初の 1 回だけの準備です）。\n")
     if miss:
         head += "\nまだ見つからないショートカット: " + "、".join(f"「{n}」" for n in miss) + "\n"
     return head + f"""
@@ -143,15 +183,24 @@ def guide_text(miss: list[str] | None = None) -> str:
        {off}
   4. ▶ で実行し、月のマークが消えることを確かめる。
 
+■ 3 つ目: 今、集中モードが入っているかを調べる
+  1. もう一度「＋」で新しいショートカットを作る。
+  2. 右側の検索欄に「集中モード」と入れ、「現在の集中モードを取得」（英語表示では Get Current Focus）を左へドラッグして追加する。
+  3. 次に「出力を停止」（英語表示では Stop and Output）を追加し、出力するものを「集中モード」にする。
+  4. 名前を次の通りに付ける:
+       {state}
+  5. 集中モードを入れた状態で ▶ を押すと集中モードの名前が、切った状態では何も出ないことを確かめる。
+
 ■ 作った後
   ・この窓の「確かめ直す」を押すと、見つかったかどうかを確かめます。
   ・初めて呼び出す時に、macOS が「シネマバイブ（またはターミナル・Python）がショートカットを実行しようとしています」と
     許可を求めることがあります。許可してください。
-  ・名前を変えたい時は、データフォルダの settings.json の "focus" に "on_shortcut" / "off_shortcut" で書けます。
+  ・名前を変えたい時は、データフォルダの settings.json の "focus" に "on_shortcut" / "off_shortcut" / "state_shortcut" で書けます。
   ・集中モード連動が要らない時は、「映像・音声・字幕」タブの「再生中は集中モード（おやすみモード）を入れる」を外してください。
 
 ■ 知っておくこと
-  ・再生を終えると「切る」ショートカットを実行するので、再生の前から自分でおやすみモードを入れていた場合も切れます。
+  ・再生を始める時に 3 つ目で今の状態を調べ、もう集中モードが入っていたら何もしません（再生を終えても切りません）。
+    シネマバイブが入れた時だけ、再生を終えた時に切ります。
   ・一時停止では切りません（全画面もそのまま）。終わるのは、映画の最後まで行った時・「■ 終了」を押した時・
     別の映画を開いた時・シネマバイブを閉じた時です。
 """

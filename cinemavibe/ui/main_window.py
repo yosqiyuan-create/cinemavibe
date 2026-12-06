@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
                                QPushButton, QSlider, QSplitter, QVBoxLayout, QWidget)
 
 import datetime as _dt
@@ -23,15 +23,23 @@ from ..media.source import MediaSource
 from ..media.subtitles import SubtitleTrack, load_srt, parse_srt
 from ..playback import TEST_SECONDS, HapticEngine, MediaClock, test_pattern
 from ..script_format import Script
-from .dialogs import ConsultDialog, FocusGuideDialog, ReflectDialog
+from .dialogs import FocusGuideDialog, MovieDialog
 from .prompt_panel import PromptPanel
 from .errors import env_info, set_error_sink, show_error, show_exception, show_notice
-from .log_window import LogWindow
 from .progress_panel import ProgressPanel
 from .video_view import STEREO_PASS, IsoDevice, VideoView
 
 MOVIE_FILTER = ("映画ファイル (*.mp4 *.mkv *.mov *.m4v *.avi *.webm *.ts *.m2ts *.mts *.wmv *.flv *.mpg *.mpeg *.vob *.iso);;"
                 "ディスクイメージ (*.iso);;すべてのファイル (*)")
+
+
+def find_data(combo, value) -> int:
+    """選択肢の中から、値が等しい物を探す（無ければ -1）。
+    QComboBox.findData は (種類, 番号) のような組を中身ではなく「同じ物か」で比べるため、使わない。"""
+    for i in range(combo.count()):
+        if combo.itemData(i) == value:
+            return i
+    return -1
 
 
 def fmt_time(s: float) -> str:
@@ -90,7 +98,7 @@ class MainWindow(QMainWindow):
         self.iso_device = None
         self._loading = False
         self._srt: SubtitleTrack | None = None
-        self._stereo_found = "2d"  # 映画を開いた時に見つけた 3D の並び（sbs / tab）。「3D」を選ぶとこれで出す
+        self._stereo = "2d"  # 映画を開いた時にアプリが判別した 2D / 3D の並び（2d / sbs / tab）。この通りに出す
 
         self.clock = MediaClock()
         self.bridge = ErrorBridge()
@@ -102,7 +110,6 @@ class MainWindow(QMainWindow):
         self._focus_lock = threading.Lock()
         self.engine = HapticEngine(self.clock, lambda t, d: self.bridge.error.emit(t, d))
         self.engine.start()
-        self.log_window = LogWindow()
         self._error: dict | None = None  # いまプロンプトの場所に出しているエラー（無ければ None）
         set_error_sink(self._on_error)   # エラーの全文は、メイン画面の「プロンプト」の場所に出す
 
@@ -123,6 +130,7 @@ class MainWindow(QMainWindow):
         self._player_st = None
         self._suit_warned = False
         self._closing = False
+        self._connecting = False
         self.lbl_conn = QLabel("")
         self.lbl_conn.setToolTip("bHaptics Player とスーツの状態（数秒おきに確かめます）")
         self.statusBar().addPermanentWidget(self.lbl_conn)
@@ -137,7 +145,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ UI 構築
     def _build_ui(self):
-        """流れは「映画を開く → （相談記録） → 台本を作る → 再生」だけ。判定は全部アプリがやる。"""
+        """流れは「映画を開く →（設定の窓で音声・字幕・相談文）→ 台本を作る → 再生」だけ。判定は全部アプリがやる。"""
         central = QWidget()
         root = QVBoxLayout(central)
         self.header = QLabel(f"<b style='font-size:16px'>シネマバイブ</b> <span style='color:#888'>by Urushihara　v{__version__}</span>")
@@ -146,22 +154,18 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         self.btn_open = QPushButton("映画を開く…")
         self.btn_open.clicked.connect(self.open_movie)
-        self.btn_consult = QPushButton("相談記録を付ける…")
-        self.btn_consult.clicked.connect(self.add_consultation)
-        self.btn_reflect = QPushButton("条件をパターン集へ…")
-        self.btn_reflect.setToolTip("相談記録の条件を、これから観るほかの映画にも効くよう、パターン集へ足す時に使います")
-        self.btn_reflect.clicked.connect(self.reflect_consultations)
+        self.btn_settings = QPushButton("映画の設定…")
+        self.btn_settings.setToolTip("音声・字幕・相談文の窓をもう一度開きます")
+        self.btn_settings.setEnabled(False)  # 映画を開くまでは押せない
+        self.btn_settings.clicked.connect(self.open_movie_settings)
         self.btn_analyze = QPushButton("台本を作る")
         self.btn_analyze.setEnabled(False)  # 映画を開くまでは押せない
         self.btn_analyze.clicked.connect(self.start_analysis)
         self.btn_library = QPushButton("台本ライブラリ…")
         self.btn_library.setToolTip("保存されている台本の一覧です。1 本ずつ削除できます")
         self.btn_library.clicked.connect(self.show_library)
-        self.btn_log = QPushButton("ログ窓")
-        self.btn_log.clicked.connect(self.show_log)
         head.addStretch(1)
-        head.addWidget(self.btn_log)
-        for b in (self.btn_open, self.btn_consult, self.btn_reflect, self.btn_analyze):
+        for b in (self.btn_open, self.btn_settings, self.btn_analyze):
             top.addWidget(b)
         top.addStretch(1)
         top.addWidget(self.btn_library)
@@ -174,9 +178,14 @@ class MainWindow(QMainWindow):
         self.lbl_files = QLabel("映画が選ばれていません（mp4 / mkv / mov / avi / ISO など）")
         self.lbl_files.setWordWrap(True)
         root.addWidget(self.lbl_files)
-        # 映画を開いたらすぐ選べるように、音声・字幕・2D/3D はメイン画面に出す（タブに隠さない）
-        self.media_row = self._media_row()
-        root.addWidget(self.media_row)
+        # 映画を開いた時に前に出す設定の窓（音声・字幕・相談文・台本を作る）。1 つだけ作って使い回す
+        self.movie_dialog = MovieDialog(self)
+        self.cmb_title, self.lbl_title = self.movie_dialog.cmb_title, self.movie_dialog.lbl_title
+        self.cmb_audio, self.cmb_sub = self.movie_dialog.cmb_audio, self.movie_dialog.cmb_sub
+        self.cmb_title.activated.connect(self._title_chosen)
+        self.cmb_audio.activated.connect(self._audio_chosen)
+        self.cmb_sub.activated.connect(self._sub_chosen)
+        self.movie_dialog.finished.connect(self._movie_dialog_closed)
         self.video.setMinimumHeight(280)
         # 映像の右に「プロンプト」の場所（状態・進み具合・全文・コピー。エラーの全文もここに出る）
         self.prompt_panel = PromptPanel(bus=log, log_dir=datastore.data_dir() / "logs")
@@ -208,10 +217,6 @@ class MainWindow(QMainWindow):
         self.vol.setMaximumWidth(110)
         self.vol.setToolTip("音量")
         self.vol.valueChanged.connect(self._volume_changed)
-        self.chk_haptics = QCheckBox("振動あり")
-        self.chk_haptics.setChecked(True)
-        self.chk_haptics.setToolTip("外すと「再生だけ」（振動なしで映画だけ）")
-        self.chk_haptics.toggled.connect(self._set_haptics)
         self.btn_full = QPushButton("全画面")
         self.btn_full.clicked.connect(self.toggle_fullscreen)
         self.btn_stop = QPushButton("■ 終了")
@@ -223,21 +228,17 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.lbl_time)
         bar.addWidget(QLabel("音量"))
         bar.addWidget(self.vol)
-        bar.addWidget(self.chk_haptics)
         bar.addWidget(self.btn_full)
         self.transport = QWidget()
         self.transport.setLayout(bar)
         root.addWidget(self.transport)
 
-        # 振動スーツ: 「接続」と「テスト振動」だけ（送り方はアプリが自動で選ぶ）
+        # 振動スーツ: 「テスト振動」だけ（接続はアプリが自動でする。送り方もアプリが自動で選ぶ）
         suit = QHBoxLayout()
         suit.addWidget(QLabel("振動スーツ"))
-        self.btn_connect = QPushButton("接続")
-        self.btn_connect.clicked.connect(self.connect_sender)
         self.btn_test = QPushButton("テスト振動")
         self.btn_test.setToolTip("胸 → 腹の下部 → 背中 → 左腕 → 右腕 → 左足 → 右足 の順に震わせます")
-        self.btn_test.clicked.connect(lambda: self.engine.play_test(test_pattern, TEST_SECONDS))
-        suit.addWidget(self.btn_connect)
+        self.btn_test.clicked.connect(self.test_vibration)
         suit.addWidget(self.btn_test)
         suit.addStretch(1)
         self.bottom = QWidget()
@@ -247,7 +248,7 @@ class MainWindow(QMainWindow):
 
         for key, fn in ((Qt.Key_Space, self.toggle_play), (Qt.Key_F, self.toggle_fullscreen),
                         (Qt.Key_Escape, self.exit_fullscreen), (Qt.Key_Left, lambda: self._skip(-5)),
-                        (Qt.Key_Right, lambda: self._skip(+5)), (Qt.Key_L, self.show_log)):
+                        (Qt.Key_Right, lambda: self._skip(+5))):
             sc = QShortcut(QKeySequence(key), self)
             sc.setContext(Qt.ApplicationShortcut)
             sc.activated.connect(fn)
@@ -260,45 +261,10 @@ class MainWindow(QMainWindow):
             a.triggered.connect(fn)
             m.addAction(a)
         h = self.menuBar().addMenu("ヘルプ")
-        for text, fn in (("ログ窓を開く", self.show_log), ("集中モードの準備…", lambda: self.show_focus_guide(None))):
+        for text, fn in (("集中モードの準備…", lambda: self.show_focus_guide(None)),):
             a = QAction(text, self)
             a.triggered.connect(fn)
             h.addAction(a)
-
-    def _media_row(self) -> QWidget:
-        """音声・字幕・2D/3D（ISO の時だけ作品）を 1 行で。映画を開くまでは選べない。"""
-        w = QWidget()
-        row = QHBoxLayout(w)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(QLabel("音声"))
-        self.cmb_audio = QComboBox()
-        self.cmb_audio.setMinimumWidth(220)
-        self.cmb_audio.activated.connect(self._audio_chosen)
-        row.addWidget(self.cmb_audio)
-        row.addSpacing(12)
-        row.addWidget(QLabel("字幕"))
-        self.cmb_sub = QComboBox()
-        self.cmb_sub.setMinimumWidth(220)
-        self.cmb_sub.activated.connect(self._sub_chosen)
-        row.addWidget(self.cmb_sub)
-        row.addSpacing(12)
-        self.cmb_3d = QComboBox()
-        self.cmb_3d.addItem("2D", "2d")
-        self.cmb_3d.addItem("3D", "3d")
-        self.cmb_3d.activated.connect(self._stereo_chosen)
-        row.addWidget(self.cmb_3d)
-        row.addSpacing(12)
-        self.lbl_title = QLabel("作品")
-        self.cmb_title = QComboBox()
-        self.cmb_title.activated.connect(self._title_chosen)
-        row.addWidget(self.lbl_title)
-        row.addWidget(self.cmb_title)
-        self.lbl_title.hide()
-        self.cmb_title.hide()
-        row.addStretch(1)
-        for c in (self.cmb_audio, self.cmb_sub, self.cmb_3d):
-            c.setEnabled(False)
-        return w
 
     # ------------------------------------------------------------ 映画だけの画面（自動全画面・集中モード）
     def show_focus_guide(self, miss=None):
@@ -307,6 +273,8 @@ class MainWindow(QMainWindow):
     def _begin_session(self):
         """再生を始めた時: 自動で全画面、カーソルを隠す、集中モードを入れる。"""
         self._session = True
+        if self.movie_dialog.isVisible():
+            self.movie_dialog.accept()  # 設定の窓は閉じる（決めて閉じると同じ）
         try:
             auto_fs, focus = focus_mode.auto_fullscreen_enabled(), focus_mode.focus_enabled()
         except Exception as ex:  # noqa: BLE001
@@ -350,9 +318,14 @@ class MainWindow(QMainWindow):
                             focus_mode.set_guide_shown(True)
                             self.bridge.focus_guide.emit(miss)
                         return
+                    if focus_mode.is_active():
+                        # 再生の前から入っていた: 入れも切りもしない（アプリが入れた時だけ、終わりに切る）
+                        self._focus_on = False
+                        log.info("集中", "再生の前から集中モードが入っていたので、そのままにします（終えても切りません）")
+                        return
                     focus_mode.focus_on()
                     self._focus_on = True
-                    log.info("集中", "集中モード（おやすみモード）を入れました")
+                    log.info("集中", "集中モード（おやすみモード）を入れました（再生を終えたら切ります）")
                 elif self._focus_on:
                     focus_mode.focus_off()
                     self._focus_on = False
@@ -383,15 +356,18 @@ class MainWindow(QMainWindow):
                 time.sleep(0.1)
 
     def _start_player(self):
+        """Player を（要れば）起動して、そのあと振動スーツに自動でつなぐ。"""
         try:
             if not player_launcher.auto_start_enabled():
                 log.info("Player", "bHaptics Player の自動起動は切ってあります（設定で ON にできます）")
+                self._auto_connect(quiet=True)
                 return
         except Exception as ex:  # noqa: BLE001
             show_exception("設定を読めません", ex, self)
             return
         if not player_launcher.can_auto_start():
             log.info("Player", "この OS では bHaptics Player の自動起動はしません（Mac / Windows のみ）")
+            self._auto_connect(quiet=True)
             return
 
         def job(w):
@@ -400,6 +376,7 @@ class MainWindow(QMainWindow):
         def ok(msg):
             log.info("Player", msg)
             self.statusBar().showMessage(msg, 10000)
+            self._auto_connect(quiet=True)
 
         def ng(title, detail, ex):
             if isinstance(ex, player_launcher.NotInstalled):
@@ -439,15 +416,12 @@ class MainWindow(QMainWindow):
             f"振動スーツが繋がっていません。\n{text}\n\n"
             "このまま再生すると、振動は出ません（映画だけ再生します）。\n\n"
             "・「はい」: このまま再生する\n"
-            "・「いいえ」: 再生しない（bHaptics Player でスーツを接続してから、下の「接続」を押してください）")
+            "・「いいえ」: 再生しない（bHaptics Player でスーツを接続してください。アプリが自動でつなぎ直します）")
         if r == QMessageBox.Yes:
             return True
-        self.btn_connect.setFocus()
         self._suit_warned = False
+        self._auto_connect(quiet=True)
         return False
-
-    def reflect_consultations(self):
-        ReflectDialog(self).exec()
 
     def prompt_movie(self) -> dict | None:
         """プロンプト（この映画の相談の文）に入れる、今開いている映画の様子（映画が無ければ None）。"""
@@ -526,6 +500,7 @@ class MainWindow(QMainWindow):
                            "「作品」で選び直せます。ディスクメニューは再現しません）")
         self.lbl_title.setVisible(src.is_iso)
         self.cmb_title.setVisible(src.is_iso)
+        self._loading = True  # 選択肢を作っている間は、選び直しとして記録しない
         # 再生部へ
         if self.iso_device is not None:
             self.iso_device.close()
@@ -557,20 +532,13 @@ class MainWindow(QMainWindow):
         if sub_def is None or tuple(sub_def)[0] == "srt":
             ja = next((s for s in pr.subtitles() if s.language in ("jpn", "ja") and not s.bitmap), None)
             sub_def = ["track", ja.type_index] if ja else ["none", -1]
-        i = self.cmb_sub.findData(tuple(sub_def))
+        i = find_data(self.cmb_sub, tuple(sub_def))
         self.cmb_sub.setCurrentIndex(max(0, i))
         self._sub_index = self.cmb_sub.currentIndex()
-        # 2D / 3D（初めは自動判別の結果。3D の並び sbs / tab はアプリが判別した物を使う）
-        self._stereo_found = stereo if stereo != "2d" else "sbs"
-        saved = prefs.get("stereo")
-        is3d = (saved[0] != "2d") if saved else stereo != "2d"
-        self.cmb_3d.setCurrentIndex(1 if is3d else 0)
-        if saved and saved[0] != "2d":
-            self._stereo_found = saved[0]
-        self.video.set_display(dar=pr.dar, stereo=self._stereo_found if is3d else "2d", stereo_view=STEREO_PASS,
-                               zoom=False, content=None)
-        for c in (self.cmb_audio, self.cmb_sub, self.cmb_3d):
-            c.setEnabled(True)
+        # 2D / 3D はアプリが判別した通りに出す（選ぶボタンは無い。3D の並び sbs / tab も判別の結果）
+        self._stereo = stereo
+        self.video.set_display(dar=pr.dar, stereo=stereo, stereo_view=STEREO_PASS, zoom=False, content=None)
+        self._loading = False
         self.engine.offset = 0.0  # 台本のタイミングは解析の結果そのものを使う（ズレ直しはしない）
         self._sub_chosen()
         # 台本ライブラリ（台本があれば解析せずにすぐ再生）
@@ -581,12 +549,10 @@ class MainWindow(QMainWindow):
                 log.info("台本", f"台本ライブラリから読み込みました（解析なしで再生できます）: {lib.name}")
             except Exception as ex:  # noqa: BLE001
                 show_exception(f"台本を読み込めませんでした: {lib}", ex, self)
-        if not self.script and not records.find_consultation(cid, src.file_name):
-            log.info("相談", "相談記録はありません。このまま「台本を作る」で映像と音の解析から台本を作れます"
-                            "（条件を足したい時は「相談記録を付ける」）")
         self._update_files_label()
         self._idle_status()
         self.prompt_panel.mark_done()
+        self.open_movie_settings()  # 設定の窓を前に出す
 
     def _title_chosen(self):
         if self.source and self.source.is_iso:
@@ -596,7 +562,9 @@ class MainWindow(QMainWindow):
 
     def _update_files_label(self):
         self.refresh_prompt()
-        self.btn_analyze.setEnabled(self._needs_script() and not self._analysing())
+        has_movie = bool(getattr(self, "source", None))
+        self.btn_analyze.setEnabled(has_movie and not self._analysing())  # 台本があっても作り直せる
+        self.btn_settings.setEnabled(has_movie)
         if not self.source:
             return
         mv = self.source.display
@@ -616,7 +584,7 @@ class MainWindow(QMainWindow):
         return bool(getattr(self, "progress_row", None) and self.progress_row.running)
 
     def _needs_script(self) -> bool:
-        """「台本を作る」が要るか: 台本が無い時と、台本を作った後に相談記録を付けた時だけ（作り直しのボタンは無い）。"""
+        """「台本を作る」を勧めるか: 台本が無い時と、台本を作った後に相談記録を付けた時（作り直しはいつでもできる）。"""
         if not getattr(self, "source", None):
             return False
         if not self.script:
@@ -647,26 +615,41 @@ class MainWindow(QMainWindow):
         self._update_files_label()
 
     # ------------------------------------------------------------ 台本
-    def add_consultation(self):
+    def open_movie_settings(self):
+        """設定の窓（音声・字幕・プロンプト・相談文・台本を作る）を前に出す。"""
         if not self.source:
-            show_notice("先に映画を開いてください", "相談記録は映画ごとに付けます。", self)
+            return
+        prev = records.find_consultation(self.cid, self.source.file_name)
+        self.movie_dialog.set_movie(self.source.display, claude_prompt.build_consult(self.prompt_movie()),
+                                    str((prev or {}).get("conditions", "")))
+        self.movie_dialog.open_front()
+
+    def _movie_dialog_closed(self, _result=None):
+        """設定の窓を閉じた時（「決めて閉じる」・「台本を作る」・窓を閉じる）: 相談文を記録して、メイン画面に戻る。"""
+        self._save_consultation(self.movie_dialog.consult_text())
+        if self.movie_dialog.make_requested:
+            self.movie_dialog.make_requested = False
+            self.start_analysis()
+
+    def _save_consultation(self, text: str):
+        """相談文を、その映画の相談記録にする（前と同じ・空の時は何もしない）。"""
+        if not self.source or not text:
+            return
+        prev = records.find_consultation(self.cid, self.source.file_name)
+        if prev and str(prev.get("conditions", "")).strip() == text:
             return
         summary = generator.load_summary(self.cid)
-        prev = records.find_consultation(self.cid, self.source.file_name)
-        dlg = ConsultDialog(self, self.source.display, str((prev or {}).get("conditions", "")))
-        if dlg.exec():
-            text = dlg.value()
-            pv = str(datastore.load("patterns.json").get("patterns_version", ""))
-            records.add_consultation(self.cid, self.source.file_name, "", text, [], "", pv,
-                                     movie=self.source.display, analysis_summary=summary)
-            got = conditions.parse(text).summary()
-            log.info("相談", f"相談記録を付けました: {self.source.display}")
-            log.info("相談", "台本に反映する条件: " + (got or "（読み取れた条件はありません）"))
-            self.statusBar().showMessage(
-                f"相談記録を付けました。反映する条件: {got or '（読み取れた条件はありません）'}。「台本を作る」で反映されます", 20000)
-            self._error = None
-            self._update_files_label()
-            self._idle_status()
+        pv = str(datastore.load("patterns.json").get("patterns_version", ""))
+        records.add_consultation(self.cid, self.source.file_name, "", text, [], "", pv,
+                                 movie=self.source.display, analysis_summary=summary)
+        got = conditions.parse(text).summary()
+        log.info("相談", f"相談記録を付けました: {self.source.display}")
+        log.info("相談", "台本に反映する条件: " + (got or "（読み取れた条件はありません）"))
+        self.statusBar().showMessage(
+            f"相談文を記録しました。反映する条件: {got or '（読み取れた条件はありません）'}。「台本を作る」で反映されます", 20000)
+        self._error = None
+        self._update_files_label()
+        self._idle_status()
 
     def show_library(self):
         """台本ライブラリ（保存されている台本の一覧。1 本ずつ削除できる）。"""
@@ -693,8 +676,11 @@ class MainWindow(QMainWindow):
         if not self.source:
             show_notice("先に映画を開いてください", "「映画を開く…」で映画ファイル（または ISO）を選んでください。", self)
             return
-        if not self._needs_script() or self._analysing():
+        if self._analysing():
             return
+        # 台本が既にあっても作り直して、ライブラリの台本を置き換える
+        if self.script:
+            log.info("台本", "今の台本を作り直して置き換えます")
         src, pr = self.source, self.probe
         audio = self.cmb_audio.currentData() or 0
         self.btn_analyze.setEnabled(False)
@@ -801,9 +787,9 @@ class MainWindow(QMainWindow):
             show_exception(f"字幕ファイルを読めませんでした: {path}", ex, self)
             return
         self._srt = SubtitleTrack(cues, os.path.basename(path))
-        i = self.cmb_sub.findData(("srt", 0))
+        i = find_data(self.cmb_sub, ("srt", 0))
         if i < 0:
-            at = max(0, self.cmb_sub.findData(("open_srt", -1)))
+            at = max(0, find_data(self.cmb_sub, ("open_srt", -1)))
             self.cmb_sub.insertItem(at, f"字幕ファイル: {os.path.basename(path)}", ("srt", 0))
             i = at
         else:
@@ -812,14 +798,6 @@ class MainWindow(QMainWindow):
         self._sub_index = i
         self.subtrack = self._srt
         log.info("字幕", f"字幕ファイルを読み込みました: {path}（{len(cues)} 件）")
-
-    def _stereo_chosen(self):
-        is3d = self.cmb_3d.currentData() == "3d"
-        st = self._stereo_found if is3d else "2d"
-        self.video.set_display(stereo=st, stereo_view=STEREO_PASS)
-        if self.cid:
-            records.set_movie_pref(self.cid, stereo=[st, STEREO_PASS])
-        log.info("映像", f"表示: {'3D' if is3d else '2D'}")
 
     # ------------------------------------------------------------ 再生と時計
     def toggle_play(self):
@@ -877,34 +855,44 @@ class MainWindow(QMainWindow):
                    f"形式: {self.probe.raw.splitlines()[0] if self.probe and self.probe.raw else '不明'}{hint}\n\n"
                    "※ 音声解析（台本作り）はこのファイルでも行える場合があります。", self)
 
-    def _set_haptics(self, on: bool):
-        self.engine.enabled = on
-        log.info("再生", "振動あり" if on else "再生だけ（振動なし）")
-
-    # ------------------------------------------------------------ 調整
     # ------------------------------------------------------------ 送信
-    def connect_sender(self):
-        """振動スーツにつなぐ（送り方はアプリが自動で選ぶ）。"""
-        self.engine.set_sender(None)
-        self.btn_connect.setEnabled(False)
-        self.statusBar().showMessage("振動スーツに接続しています…")
+    def _auto_connect(self, quiet: bool = True, then=None):
+        """振動スーツに自動でつなぐ（「接続」ボタンは無い。送り方はアプリが自動で選ぶ）。
+        quiet: つなげなかった時にエラーとして出さない（起動の時など）。then: つないだ後にすること。"""
+        if self._connecting or self._closing:
+            return
+        self._connecting = True
+        self.statusBar().showMessage("振動スーツに接続しています…", 10000)
 
         def job(w):
             return senders.connect(senders.AUTO)
 
         def ok(res):
+            self._connecting = False
             s, msg = res
             self.engine.set_sender(s)
-            self.btn_connect.setEnabled(True)
             self.statusBar().showMessage(msg, 15000)
             log.info("送信", msg)
+            if then:
+                then()
 
         def ng(title, detail, ex):
-            self.btn_connect.setEnabled(True)
+            self._connecting = False
             self.statusBar().clearMessage()
-            show_error(title, detail, self)
+            if quiet:
+                log.warn("送信", "振動スーツに自動でつなげませんでした（bHaptics Player とスーツを確かめてください）")
+            else:
+                show_error(title, detail, self)
 
         self._run(job, "振動スーツへの接続に失敗しました", ok, ng)
+
+    def test_vibration(self):
+        """テスト振動。まだつながっていなければ、先につないでから震わせる。"""
+        s = self.engine.sender
+        if s is None or not s.is_connected:
+            self._auto_connect(quiet=False, then=lambda: self.engine.play_test(test_pattern, TEST_SECONDS))
+            return
+        self.engine.play_test(test_pattern, TEST_SECONDS)
 
     # ------------------------------------------------------------ 共通
     def _run(self, fn, title, ok, ng=None) -> Worker:
@@ -928,8 +916,8 @@ class MainWindow(QMainWindow):
             st["script"] = (f"{self.script_path.name if self.script_path else '未保存'}（場面 {len(sc.scenes)}・イベント "
                             f"{len(sc.events)}: 低音 {c['low']} / ピーク {c['peak']} / 長い音 {c['sustain']}）")
         settings = {}
-        if hasattr(self, "cmb_3d"):
-            settings["映像"] = self.cmb_3d.currentText()
+        if getattr(self, "source", None):
+            settings["映像"] = "2D" if self._stereo == "2d" else f"3D（{self._stereo}・アプリが判別）"
         try:
             settings["bHaptics Player"] = (player_launcher.status_text(self._player_st) + "・自動起動 "
                                            + ("入" if player_launcher.auto_start_enabled() else "切"))
@@ -949,7 +937,10 @@ class MainWindow(QMainWindow):
                 self.prompt_panel.show_error(self._error["title"],
                                              claude_prompt.build_error(self.claude_state(), self._error, log.records_text()))
         else:
-            self.prompt_panel.show_prompt(claude_prompt.build_consult(self.prompt_movie()))
+            text = claude_prompt.build_consult(self.prompt_movie())
+            self.prompt_panel.show_prompt(text)
+            if hasattr(self, "movie_dialog"):
+                self.movie_dialog.set_prompt(text)  # プロンプトは設定の窓に出す
 
     def _on_error(self, title: str, full: str) -> bool:
         """エラーの全文を「プロンプト」の場所に出す。見えない時（全画面・窓が隠れている）は False（エラー窓で出す）。"""
@@ -960,16 +951,11 @@ class MainWindow(QMainWindow):
         self.refresh_prompt()
         return self.isVisible() and not self.isFullScreen() and not self.isMinimized()
 
-    def show_log(self):
-        self.log_window.show()
-        self.log_window.raise_()
-        self.log_window.activateWindow()
-
     def toggle_fullscreen(self):
         if self.isFullScreen():
             self.exit_fullscreen()
             return
-        for wdg in (self.topbar, self.lbl_files, self.media_row, self.transport, self.bottom, self.prompt_panel,
+        for wdg in (self.topbar, self.lbl_files, self.transport, self.bottom, self.prompt_panel,
                     self.menuBar(), self.statusBar()):
             wdg.hide()
         self.centralWidget().layout().setContentsMargins(0, 0, 0, 0)
@@ -980,7 +966,7 @@ class MainWindow(QMainWindow):
         self._auto_fs = False  # 手で戻した後は、終了時に触らない
         if not self.isFullScreen():
             return
-        for wdg in (self.topbar, self.lbl_files, self.media_row, self.transport, self.bottom, self.prompt_panel,
+        for wdg in (self.topbar, self.lbl_files, self.transport, self.bottom, self.prompt_panel,
                     self.menuBar(), self.statusBar()):
             wdg.show()
         self.centralWidget().layout().setContentsMargins(9, 9, 9, 9)
@@ -996,7 +982,7 @@ class MainWindow(QMainWindow):
                 w.wait(2000)
             self.player.stop()
             self.engine.stop()
-            self.log_window.close()
+            self.movie_dialog.close()
             self.prompt_panel.close_log()
             set_error_sink(None)
         finally:

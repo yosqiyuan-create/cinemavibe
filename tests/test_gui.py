@@ -1,5 +1,6 @@
 """画面の簡易テスト（画面なしの offscreen で起動）。"""
 import os
+import time
 
 import pytest
 
@@ -22,11 +23,10 @@ def test_main_window_title_and_log(app):
     w = MainWindow()
     assert "by Urushihara" in w.windowTitle() and __version__ in w.windowTitle()
     assert "by Urushihara" in w.header.text()
-    log.error("テスト", "ログ窓の確認")
-    w.log_window._copy()
-    assert "ログ窓の確認" in QGuiApplication.clipboard().text()
-    w.chk_haptics.setChecked(False)
-    assert w.engine.enabled is False
+    log.record("ログ欄の確認")
+    w.prompt_panel.copy()
+    assert "ログ欄の確認" in QGuiApplication.clipboard().text()
+    assert not hasattr(w, "log_window") and not hasattr(w, "chk_haptics") and w.engine.enabled is True
     w.close()
 
 
@@ -111,16 +111,10 @@ def test_suit_not_connected_warns_before_playback(app, sample, monkeypatch):
     w.player.pause()
     w.toggle_play()
     assert len(asked) == 2
-    # 振動なし（再生だけ）なら聞かない
-    w.load_movie(sample)
-    _wait(app, lambda: w.source is not None)
-    w.chk_haptics.setChecked(False)
-    w.toggle_play()
-    assert len(asked) == 2
     w.close()
 
 
-def _session_window(app, sample, monkeypatch, missing=()):
+def _session_window(app, sample, monkeypatch, missing=(), already=False):
     from PySide6.QtWidgets import QMessageBox
 
     from cinemavibe import focus_mode
@@ -132,6 +126,7 @@ def _session_window(app, sample, monkeypatch, missing=()):
     monkeypatch.setattr(focus_mode, "missing", lambda: list(missing))
     monkeypatch.setattr(focus_mode, "focus_on", lambda: calls.append("on"))
     monkeypatch.setattr(focus_mode, "focus_off", lambda: calls.append("off"))
+    monkeypatch.setattr(focus_mode, "is_active", lambda: bool(already))
     monkeypatch.setattr(main_window.MainWindow, "show_focus_guide", lambda self, miss=None: guides.append(miss))
     w = main_window.MainWindow()
     w.load_movie(sample)
@@ -216,4 +211,19 @@ def test_make_script_without_consultation_from_the_window(app, sample, monkeypat
     _wait(app, lambda: w.script is not None or errors)
     assert not errors and not asked
     assert w.script.events
+    w.close()
+
+
+def test_focus_already_on_before_playback_is_left_on(app, sample, monkeypatch):
+    """再生の前から集中モードが入っていた時は、入れも切りもしない（アプリが入れた時だけ、終わりに切る）。"""
+    w, calls, guides = _session_window(app, sample, monkeypatch, already=True)
+    w.toggle_play()
+    _wait(app, lambda: w._playing())
+    time.sleep(0.3)
+    app.processEvents()
+    _wait(app, lambda: not w._focus_lock.locked())
+    w.stop_playback()
+    _wait(app, lambda: not w._focus_lock.locked())
+    time.sleep(0.2)
+    assert calls == [] and not w._focus_on
     w.close()

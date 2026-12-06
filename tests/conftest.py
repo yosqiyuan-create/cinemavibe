@@ -34,3 +34,14 @@ def vision_sample(tmp_path_factory):
     out = str(tmp_path_factory.mktemp("v") / "sample_vision.mp4")
     main(out)
     return out
+
+
+@pytest.fixture(autouse=True)
+def no_real_suit_connection(monkeypatch):
+    """テストでは本物の振動スーツ・Bluetooth に自動でつなぎに行かない（つなげない、として扱う）。"""
+    from cinemavibe import senders
+
+    def refuse(kind):
+        raise ConnectionError("テストではつながない")
+
+    monkeypatch.setattr(senders, "connect", refuse)

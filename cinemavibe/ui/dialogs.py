@@ -1,13 +1,12 @@
-"""相談記録・相談の条件をパターン集へ・集中モードの準備・台本ライブラリ（一覧と削除） の小窓。"""
+"""映画の設定（音声・字幕・相談文・台本を作る）・集中モードの準備・台本ライブラリ（一覧と削除） の小窓。"""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QListWidget,
-                               QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QListWidget,
+                               QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout)
 
-from .. import datastore, focus_mode, generator, records
+from .. import focus_mode, generator
 
 
 class LibraryDialog(QDialog):
@@ -79,138 +78,80 @@ class LibraryDialog(QDialog):
         self.reload()
 
 
-class ConsultDialog(QDialog):
-    """相談記録を付ける: 映画の名前・相談の文章の貼り付け欄・「記録」だけの窓。
-    貼り付けた文章はその映画の相談記録になり、台本を作る時に条件として反映される（conditions.py が読む）。"""
+class MovieDialog(QDialog):
+    """映画を開いた時に前に出す設定の窓: 作品（ISO の時だけ）・音声・字幕・この映画のプロンプト・相談文の欄・「台本を作る」。
 
-    def __init__(self, parent, movie_name: str, text: str = ""):
+    「台本を作る」を押した時と、「決めて閉じる」（窓を閉じる・Esc も同じ）の時は、窓を閉じてメイン画面に戻る。
+    相談文は閉じる時に、その映画の相談記録になる（台本を作る時に conditions.py が言葉を読んで反映する）。
+    この窓は 1 つだけ作って使い回す（メイン画面が音声・字幕の選択をここから読む）。"""
+
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("相談記録を付ける")
-        self.resize(640, 560)
+        self.setWindowTitle("映画の設定")
+        self.resize(680, 640)
+        self.make_requested = False  # 「台本を作る」で閉じたか
         lay = QVBoxLayout(self)
-        self.movie_label = QLabel(movie_name)
+        self.movie_label = QLabel("")
         self.movie_label.setStyleSheet("font-weight: bold; font-size: 15px;")
         self.movie_label.setWordWrap(True)
         lay.addWidget(self.movie_label)
-        self.text = QPlainTextEdit(text)
-        self.text.setPlaceholderText("相談の文章をここに貼り付けてください")
-        self.text.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        lay.addWidget(self.text, 1)
+        grid = QGridLayout()
+        self.lbl_title = QLabel("作品")
+        self.cmb_title = QComboBox()
+        grid.addWidget(self.lbl_title, 0, 0)
+        grid.addWidget(self.cmb_title, 0, 1)
+        grid.addWidget(QLabel("音声"), 1, 0)
+        self.cmb_audio = QComboBox()
+        grid.addWidget(self.cmb_audio, 1, 1)
+        grid.addWidget(QLabel("字幕"), 2, 0)
+        self.cmb_sub = QComboBox()
+        grid.addWidget(self.cmb_sub, 2, 1)
+        grid.setColumnStretch(1, 1)
+        lay.addLayout(grid)
+        self.lbl_title.hide()
+        self.cmb_title.hide()
+        lay.addWidget(QLabel("プロンプト（Claude に渡す文。選んで ⌘C でコピーできます）"))
+        self.prompt = QPlainTextEdit()
+        self.prompt.setReadOnly(True)
+        self.prompt.setMaximumHeight(130)
+        lay.addWidget(self.prompt)
+        lay.addWidget(QLabel("相談文（Claude から返ってきた文章を、ここに貼り付けてください）"))
+        self.consult = QPlainTextEdit()
+        self.consult.setPlaceholderText("相談の文章をここに貼り付けてください（無くても台本は作れます）")
+        lay.addWidget(self.consult, 1)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.btn_record = QPushButton("記録")
-        self.btn_record.setDefault(True)
-        self.btn_record.clicked.connect(self.accept)
-        row.addWidget(self.btn_record)
+        self.btn_close = QPushButton("決めて閉じる")
+        self.btn_close.clicked.connect(self.accept)
+        self.btn_make = QPushButton("台本を作る")
+        self.btn_make.setDefault(True)
+        self.btn_make.clicked.connect(self._make)
+        row.addWidget(self.btn_close)
+        row.addWidget(self.btn_make)
         lay.addLayout(row)
-        self.text.textChanged.connect(self._update)
-        self._update()
 
-    def _update(self):
-        self.btn_record.setEnabled(bool(self.text.toPlainText().strip()))
+    def set_movie(self, name: str, prompt: str, consult: str):
+        self.movie_label.setText(name)
+        self.prompt.setPlainText(prompt)
+        self.consult.setPlainText(consult)
 
-    def value(self) -> str:
-        """貼り付けた文章"""
-        return self.text.toPlainText().strip()
+    def set_prompt(self, prompt: str):
+        if self.prompt.toPlainText() != prompt:
+            self.prompt.setPlainText(prompt)
 
+    def consult_text(self) -> str:
+        return self.consult.toPlainText().strip()
 
-class ReflectDialog(QDialog):
-    """相談記録の「決まった条件」のうち、共通パターン集へまだ反映していない物の一覧・書き出し・反映済みの印。"""
+    def open_front(self):
+        """窓を前に出す。"""
+        self.make_requested = False
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setWindowTitle("相談の条件をパターン集へ（未反映の一覧）")
-        self.resize(1000, 520)
-        lay = QVBoxLayout(self)
-        info = QLabel("相談記録の条件は、その映画の台本にそのまま効きます。これから観るほかの映画にも効かせたい条件だけ、"
-                      "パターン集へ足します。\n"
-                      "①「未反映の条件をコピー」→ ② それを Muse に渡す → "
-                      "③ Muse が作った指示どおりにパターン集へ足す → "
-                      "④ 済んだ記録を選んで「反映済みにする」。")
-        info.setWordWrap(True)
-        lay.addWidget(info)
-        pr = QLabel("原則（パターンの追加・既定の判定はこれに沿う）: " + " ".join(records.principles()))
-        pr.setWordWrap(True)
-        pr.setStyleSheet("background:#fff6e5; color:#321; padding:6px; border-radius:4px;")
-        lay.addWidget(pr)
-        top = QHBoxLayout()
-        self.show_done = QCheckBox("反映済みも表示する")
-        self.show_done.toggled.connect(self.reload)
-        top.addWidget(self.show_done)
-        top.addStretch(1)
-        self.count = QLabel()
-        top.addWidget(self.count)
-        lay.addLayout(top)
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["状態", "相談日", "映画", "見せ場", "決まった条件", "足したパターン ID"])
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setWordWrap(True)
-        hh = self.table.horizontalHeader()
-        hh.setSectionResizeMode(3, QHeaderView.Stretch)
-        hh.setSectionResizeMode(4, QHeaderView.Stretch)
-        lay.addWidget(self.table, 1)
-        row = QHBoxLayout()
-        self.btn_export = QPushButton("未反映の条件をコピー")
-        self.btn_export.setToolTip("未反映の条件をまとめた書き出しの文を、そのままコピーします。")
-        self.btn_export.setDefault(True)
-        self.btn_export.clicked.connect(self.export)
-        self.btn_mark = QPushButton("選んだ記録を反映済みにする")
-        self.btn_mark.clicked.connect(lambda: self.mark(True))
-        self.btn_unmark = QPushButton("選んだ記録を未反映に戻す")
-        self.btn_unmark.clicked.connect(lambda: self.mark(False))
-        close = QPushButton("閉じる")
-        close.clicked.connect(self.accept)
-        for b in (self.btn_export, self.btn_mark, self.btn_unmark):
-            row.addWidget(b)
-        row.addStretch(1)
-        row.addWidget(close)
-        lay.addLayout(row)
-        self.last_export = None
-        self.reload()
-
-    def reload(self):
-        self.recs = records.consultation_records(include_reflected=self.show_done.isChecked())
-        self.table.setRowCount(len(self.recs))
-        for i, r in enumerate(self.recs):
-            vals = ["反映済み" if r.get("reflected") else "未反映", str(r.get("date", "")).replace("T", " "),
-                    r.get("movie") or r.get("file", ""), r.get("highlights", ""),
-                    r.get("conditions", ""), ", ".join(r.get("patterns_changed") or [])]
-            for j, v in enumerate(vals):
-                self.table.setItem(i, j, QTableWidgetItem(str(v)))
-        self.table.resizeRowsToContents()
-        pending = sum(1 for r in self.recs if not r.get("reflected"))
-        self.count.setText(f"未反映 {pending} 件")
-        self.btn_export.setEnabled(pending > 0)
-        self.btn_unmark.setVisible(self.show_done.isChecked())
-
-    def _selected_ids(self):
-        rows = sorted({i.row() for i in self.table.selectedIndexes()})
-        return [self.recs[i]["id"] for i in rows if i < len(self.recs)]
-
-    def export(self):
-        """未反映の条件の書き出し（パターン集へ足す相談用の文）を、そのままコピーする（別の窓は開かない）。"""
-        pend = [r for r in self.recs if not r.get("reflected")]
-        text = records.export_text(pend)
-        QGuiApplication.clipboard().setText(text)
-        self.last_export = text
-        self.count.setText(f"未反映 {len(pend)} 件 ・ 条件の書き出し（{len(text)} 文字）をコピーしました")
-
-    def mark(self, done: bool):
-        ids = self._selected_ids()
-        if not ids:
-            QMessageBox.information(self, "相談記録", "一覧から記録を選んでください（複数選べます）。")
-            return
-        if done and QMessageBox.question(
-                self, "反映済みにする",
-                f"選んだ {len(ids)} 件を「反映済み」にして、未反映の一覧から外しますか？\n"
-                "（パターン集への追加が済んでいることを確認してから押してください。後で未反映に戻せます）") != QMessageBox.Yes:
-            return
-        pv = str(datastore.load("patterns.json").get("patterns_version", ""))
-        n = records.mark_reflected(ids, done, pv)
-        from ..logbus import log
-        log.info("相談", f"{n} 件を{'反映済み' if done else '未反映'}にしました（パターン集の版 {pv}）")
-        self.reload()
+    def _make(self):
+        self.make_requested = True
+        self.accept()
 
 
 class FocusGuideDialog(QDialog):
@@ -221,7 +162,7 @@ class FocusGuideDialog(QDialog):
         self.setWindowTitle("集中モードの準備 - シネマバイブ by Urushihara")
         self.resize(720, 620)
         lay = QVBoxLayout(self)
-        head = QLabel("再生中に通知が出ないようにする準備（Mac の「ショートカット」を 2 つ作ります）")
+        head = QLabel("再生中に通知が出ないようにする準備（Mac の「ショートカット」を 3 つ作ります）")
         head.setWordWrap(True)
         head.setStyleSheet("font-weight: bold; font-size: 14px;")
         lay.addWidget(head)
@@ -259,5 +200,5 @@ class FocusGuideDialog(QDialog):
         if miss:
             self.state.setText("まだ見つかりません: " + "、".join(f"「{n}」" for n in miss))
             return False
-        self.state.setText("2 つとも見つかりました。次の再生から、集中モードが自動で入ります。")
+        self.state.setText("3 つとも見つかりました。次の再生から、集中モードが自動で入ります。")
         return True

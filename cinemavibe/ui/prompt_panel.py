@@ -1,4 +1,4 @@
-"""メイン画面の右の場所: 状態の表示・ログ欄・「プロンプトをコピー」「全コピー」ボタン（3D Converter の「ログ」欄と同じ作り）。
+"""メイン画面の右の場所: 状態の表示・ログ欄・「全コピー」ボタン（3D Converter の「ログ」欄と同じ作り）。
 
 一番上の「状態」に、今アプリが何をしているか（映画を調べています・台本を作っています など）と、
 終わった時の「終了」を出す。その下に進み具合のバーを置ける（add_progress）。
@@ -6,7 +6,7 @@
 欄には、処理の記録そのもの（実行したコマンド・その出力・エラーの全文）を、説明文を付けずにそのまま 1 行ずつ足していき、
 いつも一番新しい行が見えるよう自動でスクロールする。作業が終わったら「終了」の行を出す。
 日本語の説明文は欄に出さない（「映画: …」のような説明付きの記録は、ログ窓にだけ出す）。
-アプリが作るプロンプト（Claude に渡す相談の文・エラーの報告の文）も欄には出さず、「プロンプトをコピー」でコピーする。
+アプリが作るプロンプト（Claude に渡す相談の文）は欄には出さず、映画の設定の窓に出す。コピーのボタンは「全コピー」だけ。
 「全コピー」は欄の全文をそのままコピーする。欄に出した内容は、ファイルにも自動で保存する
 （データフォルダの logs/ に、起動ごとに 1 つ）。
 """
@@ -71,11 +71,6 @@ class PromptPanel(QWidget):
         self.lbl_file = QLabel("")
         self.lbl_file.setStyleSheet("color:#888")
         head.addWidget(self.lbl_file, 1)
-        self.btn_prompt = QPushButton("プロンプトをコピー")
-        self.btn_prompt.setToolTip("Claude に渡すプロンプト（この映画の相談・エラーの報告）をコピーします。")
-        self.btn_prompt.clicked.connect(self.copy_prompt)
-        self.btn_prompt.setEnabled(False)
-        head.addWidget(self.btn_prompt)
         self.btn_copy = QPushButton("全コピー")
         self.btn_copy.setToolTip("下のログ欄の全文を、そのままコピーします。")
         self.btn_copy.clicked.connect(self.copy)
@@ -167,31 +162,25 @@ class PromptPanel(QWidget):
         sb.setValue(sb.maximum())
 
     def show_prompt(self, text: str):
-        """ふだんのプロンプト（この映画の相談）を「プロンプトをコピー」でコピーできるようにする（欄には出さない）。"""
+        """ふだんのプロンプト（この映画の相談）を覚えておく（欄には出さない。設定の窓に出す）。"""
         self.error_mode = False
         self.heading.setText("ログ")
         self.heading.setStyleSheet("font-weight: bold;")
         self._last_prompt = text or ""
         self._last_block = text or ""
-        self.btn_prompt.setEnabled(bool(text))
 
     def show_error(self, title: str, text: str):
-        """エラーの報告（直してもらうためのプロンプト）を「プロンプトをコピー」でコピーできるようにする。
+        """エラーの報告（直してもらうためのプロンプト）を覚えておく。
         見出しを赤くして、エラーだと分かるようにする（エラーの全文そのものは、ログ欄に流れている）。"""
         self.error_mode = True
         self.heading.setText(f"エラーの全文 — {title}")
         self.heading.setStyleSheet("font-weight: bold; color:#c00;")
         self._last_prompt = ""
         self._last_block = text
-        self.btn_prompt.setEnabled(bool(text))
 
     def last_block(self) -> str:
-        """今の「プロンプトをコピー」でコピーされる文（相談のプロンプト、またはエラーの報告）。"""
+        """最後に覚えたプロンプト（相談のプロンプト、またはエラーの報告）。"""
         return self._last_block
-
-    def copy_prompt(self):
-        QGuiApplication.clipboard().setText(self._last_block)
-        self.state.setText(f"プロンプト（{len(self._last_block)} 文字）をコピーしました")
 
     def full_text(self) -> str:
         return self.text.toPlainText()

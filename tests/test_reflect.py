@@ -36,24 +36,3 @@ def test_old_records_without_id_get_one():
     assert records.pending_consultations() == []
     # 相談済みかどうかの判定（変換の前提）は反映済みでも変わらない
     assert records.find_consultation("old", "old.mp4")
-
-
-def test_reflect_dialog(qapp_offscreen=None):
-    import os
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6.QtWidgets import QApplication
-    app = QApplication.instance() or QApplication([])
-    from cinemavibe.ui.dialogs import ReflectDialog
-
-    r = records.add_consultation("cid", "m.mkv", "見せ場", "条件", ["p1"], "general", "v", movie="映画")
-    dlg = ReflectDialog(None)
-    assert dlg.table.rowCount() == 1 and dlg.table.item(0, 4).text() == "条件"
-    path = records.export_pending(dlg.recs)
-    assert path.exists()
-    records.mark_reflected([r["id"]])
-    dlg.reload()
-    assert dlg.table.rowCount() == 0 and not dlg.btn_export.isEnabled()
-    dlg.show_done.setChecked(True)
-    assert dlg.table.rowCount() == 1 and dlg.table.item(0, 0).text() == "反映済み"
-    dlg.close()
-    assert app
