@@ -395,3 +395,53 @@ def test_consult_prompt_wording():
                       "どの場面をどう振動させると良いか、条件を決めてください。\n")
     with_cond = claude_prompt.build_consult({"summary": sm, "consultation": {"conditions": "雨は弱く"}})
     assert with_cond.startswith(text.rstrip("\n")) and with_cond.rstrip().endswith("雨は弱く")
+
+
+def test_delete_analysis_removes_analysis_and_script_then_analyzes_from_scratch(app, sample, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from cinemavibe.ui import main_window
+
+    errors = []
+    monkeypatch.setattr(main_window, "show_error", lambda *a, **k: errors.append(a))
+    w = main_window.MainWindow()
+    w.show()
+    _open(app, w, sample)
+    assert not w.btn_del_analysis.isVisible()  # 解析が無い時は出さない
+    _analyze(app, w)
+    w.consult_dialog.btn_make.click()
+    _wait(app, lambda: w.script is not None or errors)
+    assert not errors
+    script = generator.library_path(w.source)
+    files = generator.analysis_files(w.cid)
+    assert script.exists() and any(p.name.endswith("_analysis.json") for p in files)
+    # 途中で止まった分の保存も消す対象
+    partial = files[0].parent / f"{w.cid[:16]}_video_partial.tmp.npz"
+    partial.write_bytes(b"x")
+    other = files[0].parent / f"{w.cid[:16]}_bsub_0_v1.npz"  # 画像字幕の保存は解析ではない
+    other.write_bytes(b"x")
+    w._update_files_label()
+    assert w.btn_del_analysis.isVisible() and w.btn_del_analysis.text() == "解析を削除"
+    # 「いいえ」なら何も消さない
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.No)
+    w.btn_del_analysis.click()
+    assert asked and script.exists() and partial.exists() and w.script is not None
+    # 「はい」で解析（途中の分も）と台本の両方を消す
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    w.btn_del_analysis.click()
+    assert not script.exists() and not partial.exists() and generator.analysis_files(w.cid) == []
+    assert other.exists()
+    assert w.script is None and not w._analysis_ready()
+    assert not w.btn_consult.isVisible() and not w.btn_del_analysis.isVisible()
+    assert "解析も台本もまだ" in w.lbl_files.text() and "「解析」を押してください" in w.prompt_panel.status_text()
+    from cinemavibe.logbus import log
+    assert any(x.startswith("deleted: ") for x in log.records_text().splitlines())
+    # 次の「解析」は一から（音の解析もやり直す）
+    calls = []
+    real = generator.analyze
+    monkeypatch.setattr(generator, "analyze", lambda *a, **k: calls.append(1) or real(*a, **k))
+    w.start_analysis()
+    _wait(app, lambda: (w._analysis_ready() and not w._analysing()) or errors)
+    assert calls and not errors and w.btn_consult.isVisible()
+    w.close()

@@ -204,6 +204,12 @@ class MainWindow(QMainWindow):
         self.btn_cancel = self.progress_row.btn_cancel
         self.btn_cancel.clicked.connect(self.cancel_jobs)
         self.prompt_panel.add_progress(self.progress_row)
+        # 状態の表示の横: 「解析を削除」（その映画の解析がある時だけ出す）
+        self.btn_del_analysis = QPushButton("解析を削除")
+        self.btn_del_analysis.setToolTip("この映画の解析結果（途中で止まった分も含む）と、その解析から作った台本を消します")
+        self.btn_del_analysis.clicked.connect(self.delete_analysis)
+        self.btn_del_analysis.hide()
+        self.prompt_panel.add_status_button(self.btn_del_analysis)
         self.video_split = QSplitter(Qt.Horizontal)
         self.video_split.addWidget(self.video)
         self.video_split.addWidget(self.prompt_panel)
@@ -578,6 +584,9 @@ class MainWindow(QMainWindow):
         ready = self._analysis_ready()
         self.btn_consult.setVisible(ready)
         self.btn_consult.setEnabled(ready and not self._analysing())
+        if hasattr(self, "btn_del_analysis"):  # 解析（途中の分も）がある時だけ。解析・台本作りの最中は出さない
+            has = has_movie and not self._analysing() and bool(generator.analysis_files(self.cid))
+            self.btn_del_analysis.setVisible(has)
         if not self.source:
             return
         mv = self.source.display
@@ -689,6 +698,30 @@ class MainWindow(QMainWindow):
         self._error = None
         self._update_files_label()
         self._idle_status()
+
+    def delete_analysis(self):
+        """この映画の解析結果（途中で止まった分も全部）と、その解析から作った台本を、確かめてから消す。"""
+        if not self.source or self._analysing():
+            return
+        ans = QMessageBox.question(
+            self, "解析を削除",
+            f"{self.source.display}\n\nこの映画の解析結果（途中で止まった分も含む）と、その解析から作った台本を消します。\n"
+            "消した後は、もう一度「解析」を押すと一から解析します。\n（相談記録と字幕は消しません）\n\n消しますか？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if ans != QMessageBox.Yes:
+            return
+        try:
+            gone = generator.delete_analysis(self.source)
+        except Exception as ex:  # noqa: BLE001
+            show_exception("解析を削除できませんでした", ex, self)
+            self._update_files_label()
+            return
+        if self.consult_dialog.isVisible():
+            self.consult_dialog.make_requested = False
+            self.consult_dialog.reject()
+        self.set_script(None, None)  # 解析も台本も無い状態に戻す（「相談と台本」も隠れる）
+        self._idle_status()
+        self.statusBar().showMessage(f"解析と台本を削除しました（{len(gone)} 個のファイル）。「解析」で一から解析します", 10000)
 
     def show_library(self):
         """台本ライブラリ（保存されている台本の一覧。1 本ずつ削除できる）。"""

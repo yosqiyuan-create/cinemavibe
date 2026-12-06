@@ -54,7 +54,9 @@ class PromptPanel(QWidget):
         self._lay = lay
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
-        lay.addWidget(self.status_label)
+        self.status_row = QHBoxLayout()  # 状態の表示（横にボタンを置ける）
+        self.status_row.addWidget(self.status_label, 1)
+        lay.addLayout(self.status_row)
         self.status_kind = "idle"
         self._file_lock = threading.Lock()
         self._log_dir = Path(log_dir) if log_dir else None
@@ -113,6 +115,10 @@ class PromptPanel(QWidget):
             "padding: 6px; border: 1px solid #ccc; border-radius: 4px;")
         if kind == "done":
             self.mark_done()
+
+    def add_status_button(self, button):
+        """状態の表示の横にボタンを置く。"""
+        self.status_row.addWidget(button, 0, Qt.AlignTop)
 
     def status_text(self) -> str:
         return self.status_label.text().removeprefix("状態: ")

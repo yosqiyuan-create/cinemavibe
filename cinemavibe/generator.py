@@ -173,6 +173,31 @@ def run_analysis(source: MediaSource, audio_index: int = 0, progress=None, shoul
     return load_analysis(source, audio_index) or res
 
 
+ANALYSIS_KINDS = ("_summary.json", "_audio_", "_analysis.", "_video_")  # 解析の保存（途中で止まった分も含む）
+
+
+def analysis_files(cid: str) -> list:
+    """その映画の解析の保存（場面・検出数・音の解析・映像の解析と、その途中結果）。画像字幕の保存は含まない。"""
+    d = datastore.data_dir() / "cache"
+    if not d.exists():
+        return []
+    pre = cid[:16]
+    return sorted(p for p in d.glob(pre + "_*") if p.is_file() and any(p.name[len(pre):].startswith(k)
+                                                                        for k in ANALYSIS_KINDS))
+
+
+def delete_analysis(source: MediaSource) -> list:
+    """その映画の解析結果（途中で止まった分も全部）と、その解析から作った台本を消す。消したファイルの一覧を返す。"""
+    gone = []
+    for p in analysis_files(source.content_id()) + [library_path(source)]:
+        if p.exists():
+            p.unlink()
+            log.record(f"deleted: {p}")
+            gone.append(p)
+    log.info("解析", f"解析と台本を削除しました: {source.display}（{len(gone)} 個のファイル）")
+    return gone
+
+
 def load_analysis(source: MediaSource, audio_index: int | None = None) -> dict | None:
     """保存した解析結果（無い・音声トラックが違う・解析の設定が変わった時は None）。毎回新しく読むので、使っても壊れない。"""
     p = analysis_path(source.content_id())
