@@ -124,6 +124,9 @@ def test_analyze_only_then_consult_and_script(app, sample, monkeypatch):
     assert w.script is None and not generator.library_path(w.source).exists()  # 台本はまだ作らない
     assert w.prompt_panel.status_text().startswith("終了")
     assert w.btn_consult.isVisible() and w.btn_consult.text() == "相談と台本"
+    assert w.consult_dialog.isVisible()  # 解析が終わったら「相談と台本」が自動で開く
+    w.consult_dialog.close()
+    assert not w.consult_dialog.isVisible() and w.script is None  # 閉じても台本は作らない
     # 解析は 1 回だけ。もう一度「解析」を押しても、やり直さない
     calls = []
     monkeypatch.setattr(generator, "analyze", lambda *a, **k: calls.append(1) or (_ for _ in ()).throw(AssertionError))

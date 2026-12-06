@@ -777,6 +777,8 @@ class MainWindow(QMainWindow):
         self.prompt_panel.set_status(f"終了（解析ができました。「相談と台本」で台本を作れます。かかった時間 {took}）", "done")
         log.info("解析", f"解析にかかった時間: {took}")
         self.statusBar().showMessage(f"解析しました（かかった時間 {took}）。「相談と台本」で台本を作れます", 10000)
+        if not self._session:  # 解析が終わったら「相談と台本」を自動で開く（再生中の全画面の上には出さない）
+            self.open_consult()
 
     def _script_done(self, script):
         self._error = None
